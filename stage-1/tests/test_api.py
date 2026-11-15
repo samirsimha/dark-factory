@@ -171,7 +171,10 @@ def test_concurrency():
 def test_export_import():
     t = login()
     s, first = call("POST", "/dossiers", {"domain": "e.test"}, t, idem("k"))
-    time.sleep(0.3)
+    for _ in range(100):
+        if call("GET", "/dossiers/e.test", token=t)[1]["state"] != "building":
+            break
+        time.sleep(0.1)
     s, exp = call("GET", "/_test/export")
     assert s == 200 and exp["track"] == "dossier" and exp["format_version"] == 1
     before = call("GET", "/dossiers/e.test", token=t)[1]
@@ -200,7 +203,10 @@ def test_huge_numbers_never_500():
 def test_bad_import_leaves_state_untouched():
     t = login()
     call("POST", "/dossiers", {"domain": "e.test"}, t, idem("k"))
-    time.sleep(0.3)
+    for _ in range(100):
+        if call("GET", "/dossiers/e.test", token=t)[1]["state"] != "building":
+            break
+        time.sleep(0.1)
     exp = call("GET", "/_test/export")[1]
     d = dict(exp["state"]["dossiers"][0], dossier_id="d_²")
     bad = dict(exp, state=dict(exp["state"], dossiers=[d], users=[]))
