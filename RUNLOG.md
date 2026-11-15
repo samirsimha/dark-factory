@@ -6,3 +6,4 @@ time | stage | item | event | note
 2026-11-14T20:16-08:00 | 1 | W1 | dispatched | spec (2 msgs) + W1 API core to implementer
 2026-11-14T20:17-08:00 | 1 | W4-prep | dispatched | spec + probe-suite prep to reviewer
 2026-11-14T20:22-08:00 | 1 | W1 | REJECT r1 @ a9c72bb | 5xx on 5000-digit limit/offset (int() digit limit); crafted import id 'd_²' → 500 after partial state replacement. pytest 9/9, probes 18 (2 ambiguous null-field FAILs, non-blocking), harness host 118/4 (all 4 research-dependent)
+2026-11-14T20:28-08:00 | 1 | W1 | ACCEPT r2 @ 671f3fc | pytest 11/11; probes 19 (0 blocking); harness isolated 118 passed / 4 failed (all research-dependent, W3)
