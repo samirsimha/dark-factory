@@ -19,3 +19,5 @@ time | stage | item | event | note
 2026-11-14T21:13-08:00 | 1 | W4 | audit gap @ 25a7de3 | scrypt n=16384 at --cpus=2: 50 concurrent auth requests up to 8.6 s (>5 s timeout); reset 100 users 8.4 s. Sent to implementer. Other audit items pass.
 2026-11-14T21:26-08:00 | 1 | W4 | audit fix ACCEPT @ 5ff7b1b | scrypt n=2^12 on 2-worker pool: 50 concurrent auth max 3.17 s (cold) / <=1.5 s, reset 200 users 2.1-3.9 s at --cpus=2
 2026-11-14T21:26-08:00 | 1 | - | STAGE 1 PASS @ 5ff7b1b | harness host 122 passed + isolated 122 passed, both 'claimed stage: 1'; w4_audit 17/17, probes 19/19, w3_check 0 FAIL, pytest 111 x3
+2026-11-14T21:27-08:00 | 1 | W4 | accepted | reviewer STAGE 1 PASS @ 5ff7b1b: host + isolated 'claimed stage: 1' (122 passed); audit gap scrypt-under-load fixed @ fd26200
+2026-11-14T21:28-08:00 | 1 | - | final | tagged stage-1-final; stage-1 copied to stage-2 (stage-2 spec not opened, per task scope)
