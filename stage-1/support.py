@@ -158,7 +158,7 @@ def _has_any(s, phrases):
 _NUM_RUN = re.compile(r"[0-9]+(?:[,.][0-9]+)*")
 _NUM_OK = re.compile(r"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?")
 
-_NUM = r"[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?(?![,.]?[0-9])"
+_NUM = r"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?(?![,.]?[0-9])"
 _AMOUNT1 = re.compile(
     _ALNUM_BEFORE + r"(?:US\$|\$|USD) ?(?P<n>" + _NUM + r")"
     r"(?P<s>mn|bn|k|m| thousand| million| billion)?" + _ALNUM_AFTER, re.IGNORECASE)
@@ -240,6 +240,9 @@ def _city_values(s):
         for m in _pre(p).finditer(s):
             e = m.end()
             if e in seen or not s.startswith(" ", e):
+                continue
+            last = m.group().split(" ")[-1]
+            if is_cap_word(last):  # the run would extend back into the phrase: not a place name
                 continue
             w = _WORD.match(s, e + 1)
             if not w or not is_cap_word(w.group()):

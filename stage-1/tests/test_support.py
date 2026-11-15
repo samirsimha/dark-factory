@@ -241,3 +241,14 @@ def test_supports_collapses_and_is_strict():
     assert not sp.supports("Acme Robotics was founded in 2014. Yes.", "founded_year", 2014, D)
     assert not sp.supports("Acme Robotics was founded in 2014.", "ceo", "Dana Ruiz", D)
     assert not sp.supports("Acme Robotics was founded in 2014.", "founded_year", True, D)
+
+
+def test_review_round1_regressions():
+    assert sv("Acme Robotics Is Based In Lisbon.") == {}
+    assert sv("Acme Robotics is Based in Lisbon.") == {"hq_city": "Lisbon"}
+    assert sv("Acme Robotics is HEADQUARTERED IN Lisbon.") == {"hq_city": "Lisbon"}
+    assert sv("Acme Robotics has raised $1234,567.") == {}
+    assert sv("Acme Robotics has raised 1234,567 dollars.") == {}
+    assert sv("Acme Robotics has raised $1,234,567.") == {"funding_total": 1234567}
+    assert sv("Acme Robotics has raised $1234567.") == {"funding_total": 1234567}
+    assert sv("Acme Robotics has raised $12,34 million.") == {}
