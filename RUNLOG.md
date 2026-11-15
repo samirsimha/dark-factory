@@ -13,3 +13,4 @@ time | stage | item | event | note
 2026-11-14T20:53-08:00 | 1 | W2 | ACCEPT r2 @ ca30940 | pytest support+research 100/100; edge_cases 41/41; corpus key 6/6 exact
 2026-11-14T20:53-08:00 | 1 | W3 | REJECT r1 @ ca30940 | mock mode: 4 s call timeout + 8.5 s hard stop discard answered/paid evidence under slow providers (delay-6s-extract → 0 known, 48 units). Otherwise: probes 19/19, w3_check baseline/faults/refresh/concurrency/mid-build 0 FAIL, harness isolated 122 passed
 2026-11-14T20:53-08:00 | 1 | W2 | accepted | reviewer ACCEPT @ ca30940 (r1 reject 0107fcc: hq_city run rule, amount grouping; fixed). W3 rejected r1, in implementer/reviewer loop
+2026-11-14T21:04-08:00 | 1 | W3 | ACCEPT r2 @ 7d1cd1b | w3_check all scenarios 0 FAIL (slow rows 6/6 known, 48 units == log); probes 19/19; pytest 100/100; harness isolated 122 passed, stage 1 pass
