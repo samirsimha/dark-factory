@@ -136,7 +136,10 @@ def test_build_lifecycle_and_get():
     assert code(call("POST", "/_test/clock", {"now": "2026-03-01T00:00:00+00:00"})) == "validation_failed"
     assert code(call("POST", "/_test/clock", {"now": "2026-03-05T00:00:00"})) == "validation_failed"
     call("POST", "/dossiers/acme.test/refresh", None, t, idem("r"))
-    time.sleep(0.5)
+    for _ in range(100):
+        if call("GET", "/dossiers/acme.test", token=t)[1]["state"] != "building":
+            break
+        time.sleep(0.1)
     assert call("GET", "/dossiers/acme.test", token=t)[1]["researched_at"] == "2026-03-02T09:00:00+02:00"
 
 
