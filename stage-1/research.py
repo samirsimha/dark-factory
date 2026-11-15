@@ -98,7 +98,7 @@ def get_router():
     global _router
     if _router is None:
         from web_router import AsyncWebRouter
-        timeout = 60 if is_live() else 4
+        timeout = 60  # never abandon an answering provider early, live or mock
         _router = AsyncWebRouter("nimble", provider_config={
             "nimble": {"max_retries": 0, "timeout": timeout}})
     return _router
@@ -125,7 +125,9 @@ class Build:
         self.page_order = []   # gathered URLs, most relevant first
         self.evidence = []     # research-claim evidence: (field, value, url, excerpt)
         self.claims = None     # (structured, citations) once research finished
+        self.verified = False
         self.sem = asyncio.Semaphore(EXTRACT_CONCURRENCY)
+        self.tried = set()     # URLs an extract was already attempted for
 
     # -- accounted call -------------------------------------------------
     async def call(self, cost, fn, keep=0):
@@ -173,6 +175,9 @@ class Build:
 
     # -- extraction -----------------------------------------------------
     async def extract(self, url, keep):
+        if url in self.tried:
+            return
+        self.tried.add(url)
         async with self.sem:
             for attempt in range(2):
                 out, val = await self.call(EXTRACT_COST, lambda: self.router.extract(
@@ -226,6 +231,7 @@ class Build:
             await self.gather_pages(lists)
             await asyncio.gather(research_task, return_exceptions=True)
             await self.verify_claims()
+            self.verified = True
         finally:
             for t in [research_task, domain_task, *other]:
                 if not t.done():
@@ -252,7 +258,7 @@ class Build:
         await asyncio.gather(*[self.extract(u, CITATION_RESERVE) for u in urls])
         self.page_order = urls
 
-    async def verify_claims(self):
+    async def verify_claims(self, fetch=True):
         if not self.claims:
             return
         structured, citations = self.claims
@@ -260,7 +266,8 @@ class Build:
         for c in citations:
             if c.url and c.url not in self.pages and c.url not in need:
                 need.append(c.url)
-        await asyncio.gather(*[self.extract(u, 0) for u in need])
+        if fetch:
+            await asyncio.gather(*[self.extract(u, 0) for u in need])
         for c in citations:
             path = (c.field or "")
             fname = path[2:] if path.startswith("$.") else path.lstrip("$.")
@@ -276,8 +283,6 @@ class Build:
                     and support.supports(e, fname, value, self.domain)]
             if not good or not c.url:
                 continue
-            if c.url not in self.pages:
-                await self.extract(c.url, 0)
             text = self.pages.get(c.url)
             if text is None:
                 # the page could not be fetched: the research run itself served this excerpt
@@ -346,13 +351,18 @@ def normalise_claim(field, v):
 
 async def research(domain, clock_time, on_spend=None, router=None):
     b = Build(domain, on_spend, router)
-    hard_stop = 280.0 if b.live else 8.5
+    hard_stop = 280.0
     deadline = time.monotonic() + hard_stop
     try:
         await asyncio.wait_for(b.run(deadline), timeout=hard_stop)
     except asyncio.CancelledError:
         raise
     except Exception:  # includes the hard-stop timeout: finish with what we have
+        pass
+    try:  # claims/pages already received still count; no further provider calls
+        if b.claims and not b.verified:
+            await b.verify_claims(fetch=False)
+    except Exception:
         pass
     return {"fields": b.decide(), "spent_units": b.led.spent,
             "any_call_succeeded": b.any_ok}
