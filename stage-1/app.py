@@ -171,6 +171,7 @@ def start_build(dossier):
     gen = S.generation
     build_time = S.now_iso()
     dossier["building"] = True
+    dossier["pre_spent"] = dossier["spent_units"]
     dossier["state"] = "building"
     task = asyncio.get_running_loop().create_task(run_build(gen, dossier, build_time))
     S.tasks.add(task)
@@ -179,8 +180,13 @@ def start_build(dossier):
 
 async def run_build(gen, dossier, build_time):
     result = None
+
+    def on_spend(units):
+        if gen == S.generation and S.dossiers.get(dossier["domain"]) is dossier:
+            dossier["spent_units"] += units
+
     try:
-        result = await research_mod.research(dossier["domain"], build_time)
+        result = await research_mod.research(dossier["domain"], build_time, on_spend)
     except asyncio.CancelledError:
         raise
     except Exception:
@@ -191,7 +197,6 @@ async def run_build(gen, dossier, build_time):
     if result is None:
         dossier["state"] = dossier["last_state"] = "failed"
         return
-    dossier["spent_units"] += int(result.get("spent_units", 0))
     if result.get("any_call_succeeded"):
         dossier["fields"] = result["fields"]
         dossier["researched_at"] = build_time
@@ -315,7 +320,7 @@ async def h_create_dossier(request, raw):
         S.dossier_seq += 1
         d = {"dossier_id": f"d_{S.dossier_seq}", "domain": domain, "state": "building",
              "last_state": None, "fields": blank_fields(), "researched_at": None,
-             "spent_units": 0, "building": False}
+             "spent_units": 0, "pre_spent": 0, "building": False}
         S.dossiers[domain] = d
         start_build(d)
         status = 202
@@ -453,7 +458,7 @@ def h_export(request):
             "dossier_id": d["dossier_id"], "domain": d["domain"],
             "state": (d["last_state"] or "failed") if d["building"] else d["state"],
             "fields": d["fields"], "researched_at": d["researched_at"],
-            "spent_units": d["spent_units"],
+            "spent_units": d["pre_spent"] if d["building"] else d["spent_units"],
         })
     idem = [{"user_id": k[0], "method": k[1], "path": k[2], "key": k[3],
              "canon": r["canon"], "status": r["status"], "response": r["response"]}
@@ -524,7 +529,7 @@ def parse_import(obj):
         dossiers[d["domain"]] = {
             "dossier_id": d["dossier_id"], "domain": d["domain"], "state": d["state"],
             "last_state": d["state"], "fields": f, "researched_at": d["researched_at"],
-            "spent_units": d["spent_units"], "building": False}
+            "spent_units": d["spent_units"], "pre_spent": d["spent_units"], "building": False}
     idem = {}
     for r in st["idempotency"]:
         _check(isinstance(r, dict))

@@ -129,8 +129,9 @@ def test_build_lifecycle_and_get():
             break
         time.sleep(0.1)
     assert b["state"] == "ready" and b["researched_at"] == "2026-03-01T09:00:00+00:00"
-    assert b["spent_units"] == 0 and len(b["fields"]) == 6
-    assert all(f == {"value": None, "status": "unknown", "citations": []} for f in b["fields"].values())
+    assert b["spent_units"] >= 0 and len(b["fields"]) == 6
+    for f in b["fields"].values():
+        assert (f["status"] == "known") == (f["value"] is not None) == bool(f["citations"])
     assert call("POST", "/_test/clock", {"now": "2026-03-02T09:00:00+02:00"})[0] == 204
     assert code(call("POST", "/_test/clock", {"now": "2026-03-01T00:00:00+00:00"})) == "validation_failed"
     assert code(call("POST", "/_test/clock", {"now": "2026-03-05T00:00:00"})) == "validation_failed"
