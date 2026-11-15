@@ -6,6 +6,7 @@ import json
 import os
 import re
 import secrets
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 from aiohttp import web
@@ -103,20 +104,35 @@ def str_field(body, name, required=True):
 
 # ---------------------------------------------------------------- passwords
 
-def hash_password(password):
+SCRYPT_N, SCRYPT_R, SCRYPT_P = 2 ** 12, 8, 1
+_HASH_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="scrypt")
+
+
+def hash_password(password, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P):
     salt = secrets.token_bytes(16)
-    h = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=16384, r=8, p=1, dklen=32)
-    return salt.hex() + "$" + h.hex()
+    h = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=n, r=r, p=p, dklen=32)
+    return f"scrypt${n}${r}${p}${salt.hex()}${h.hex()}"
 
 
 def verify_password(password, stored):
     try:
-        salt_hex, h_hex = stored.split("$")
+        parts = stored.split("$")
+        if len(parts) == 6 and parts[0] == "scrypt":
+            n, r, p = int(parts[1]), int(parts[2]), int(parts[3])
+            salt_hex, h_hex = parts[4], parts[5]
+        else:  # legacy: salt$hash with the original parameters
+            n, r, p = 16384, 8, 1
+            salt_hex, h_hex = parts
         h = hashlib.scrypt(password.encode("utf-8"), salt=bytes.fromhex(salt_hex),
-                           n=16384, r=8, p=1, dklen=32)
+                           n=n, r=r, p=p, dklen=32)
         return hmac.compare_digest(h.hex(), h_hex)
     except Exception:
         return False
+
+
+async def run_hash(fn, *args):
+    """Run a password hash on the small dedicated pool, never on the event loop."""
+    return await asyncio.get_running_loop().run_in_executor(_HASH_POOL, fn, *args)
 
 
 # ---------------------------------------------------------------- store
@@ -240,7 +256,7 @@ async def h_signup(request, raw):
         raise ApiError(422, "validation_failed", "invalid display_name")
     if email.lower() in S.emails:
         raise ApiError(409, "email_taken", "email already registered")
-    ph = await asyncio.to_thread(hash_password, password)
+    ph = await run_hash(hash_password, password)
     if email.lower() in S.emails:
         raise ApiError(409, "email_taken", "email already registered")
     uid = "u_" + secrets.token_hex(8)
@@ -258,7 +274,7 @@ async def h_login(request, raw):
     user = S.users.get(uid) if uid else None
     ok = False
     if user is not None:
-        ok = await asyncio.to_thread(verify_password, password, user["password_hash"])
+        ok = await run_hash(verify_password, password, user["password_hash"])
     if not ok:
         raise ApiError(401, "unauthenticated", "invalid credentials")
     if uid not in S.users:
@@ -432,7 +448,7 @@ async def h_reset(request, raw):
         seen_e.add(email.lower())
         seen_i.add(uid)
         users.append({"id": uid, "email": email, "display_name": name, "_pw": pw})
-    hashes = await asyncio.gather(*[asyncio.to_thread(hash_password, u["_pw"]) for u in users])
+    hashes = await asyncio.gather(*[run_hash(hash_password, u["_pw"]) for u in users])
     for u, h in zip(users, hashes):
         u["password_hash"] = h
         del u["_pw"]
