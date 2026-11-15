@@ -16,3 +16,4 @@ time | stage | item | event | note
 2026-11-14T21:04-08:00 | 1 | W3 | ACCEPT r2 @ 7d1cd1b | w3_check all scenarios 0 FAIL (slow rows 6/6 known, 48 units == log); probes 19/19; pytest 100/100; harness isolated 122 passed, stage 1 pass
 2026-11-14T21:05-08:00 | 1 | W3 | accepted | reviewer ACCEPT @ 7d1cd1b (r1 reject ca30940: early timeouts dropped paid evidence; fixed)
 2026-11-14T21:05-08:00 | 1 | W4 | dispatched | stage audit + host/isolated sign-off runs to reviewer @ 25a7de3
+2026-11-14T21:13-08:00 | 1 | W4 | audit gap @ 25a7de3 | scrypt n=16384 at --cpus=2: 50 concurrent auth requests up to 8.6 s (>5 s timeout); reset 100 users 8.4 s. Sent to implementer. Other audit items pass.
