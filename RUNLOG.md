@@ -9,3 +9,4 @@ time | stage | item | event | note
 2026-11-14T20:28-08:00 | 1 | W1 | ACCEPT r2 @ 671f3fc | pytest 11/11; probes 19 (0 blocking); harness isolated 118 passed / 4 failed (all research-dependent, W3)
 2026-11-14T20:31-08:00 | 1 | W1 | accepted | reviewer ACCEPT @ 671f3fc (r1 reject a9c72bb: two 5xx, fixed)
 2026-11-14T20:33-08:00 | 1 | W2+W3 | dispatched | support engine + research pipeline to implementer; W2 handed to review on commit
+2026-11-14T20:36-08:00 | 1 | W2 | REJECT r1 @ 0107fcc | hq_city ignores 'not part of a longer run' (Title-Case phrase); amount regex accepts mis-grouped number $1234,567. Shipped tests 96/96 (3.12); corpus key cross-check 6/6 companies exact; 41 own edge cases, 2 mismatches
