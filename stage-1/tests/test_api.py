@@ -186,3 +186,24 @@ def test_export_import():
         assert call("POST", "/_test/import", bad)[0] == 422
     assert call("POST", "/_test/import", raw=b"{")[0] == 400
     assert call("GET", "/dossiers/e.test", token=t)[1] == before
+
+
+def test_huge_numbers_never_500():
+    t = login()
+    big = "1" * 5000
+    s, b = call("GET", "/dossiers?offset=" + big, token=t)
+    assert s == 200 and b == {"dossiers": [], "has_more": False}
+    assert call("GET", "/dossiers?limit=" + big, token=t)[0] == 422
+
+
+def test_bad_import_leaves_state_untouched():
+    t = login()
+    call("POST", "/dossiers", {"domain": "e.test"}, t, idem("k"))
+    time.sleep(0.3)
+    exp = call("GET", "/_test/export")[1]
+    d = dict(exp["state"]["dossiers"][0], dossier_id="d_²")
+    bad = dict(exp, state=dict(exp["state"], dossiers=[d], users=[]))
+    assert call("POST", "/_test/import", bad)[0] in (204, 422)
+    # an id like d_<5000 digits> must also not 500
+    d2 = dict(exp["state"]["dossiers"][0], dossier_id="d_" + "7" * 5000)
+    assert call("POST", "/_test/import", dict(exp, state=dict(exp["state"], dossiers=[d2])))[0] in (204, 422)

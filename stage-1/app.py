@@ -368,6 +368,10 @@ def int_param(q, name, default, lo, hi=None):
     v = q[name]
     if not _DIGITS.fullmatch(v):
         raise ApiError(422, "validation_failed", f"{name} must be an integer")
+    if len(v) > 18:  # beyond any real page; avoid int() digit-limit errors
+        if hi is not None:
+            raise ApiError(422, "validation_failed", f"{name} out of range")
+        return 10 ** 18
     n = int(v)
     if n < lo or (hi is not None and n > hi):
         raise ApiError(422, "validation_failed", f"{name} out of range")
@@ -478,6 +482,9 @@ def _is_int(v):
     return isinstance(v, int) and not isinstance(v, bool)
 
 
+_SEQ_ID = re.compile(r"d_([0-9]{1,18})")
+
+
 def parse_import(obj):
     _check(obj.get("track") == "dossier", "wrong track")
     _check(_is_int(obj.get("format_version")) and obj["format_version"] == 1, "wrong version")
@@ -526,7 +533,14 @@ def parse_import(obj):
         _check(_is_int(r.get("status")) and "response" in r)
         idem[(r["user_id"], r["method"], r["path"], r["key"])] = {
             "canon": r["canon"], "status": r["status"], "response": r["response"]}
-    return users, emails, tokens, dossiers, idem, st["dossier_seq"]
+    seq = st["dossier_seq"]
+    if seq > 10 ** 18:
+        _bad("dossier_seq")
+    for d in dossiers.values():
+        m = _SEQ_ID.fullmatch(d["dossier_id"])
+        if m:
+            seq = max(seq, int(m.group(1)))
+    return users, emails, tokens, dossiers, idem, seq
 
 
 async def h_import(request, raw):
@@ -538,8 +552,7 @@ async def h_import(request, raw):
     S.generation += 1
     S.users, S.emails, S.tokens = users, emails, tokens
     S.dossiers, S.idem = dossiers, idem
-    S.dossier_seq = max([seq] + [int(d["dossier_id"][2:]) for d in dossiers.values()
-                                  if d["dossier_id"][2:].isdigit()])
+    S.dossier_seq = seq
     return web.Response(status=204)
 
 
