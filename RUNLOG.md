@@ -36,3 +36,7 @@ time | stage | item | event | note
 2026-12-28T00:41-08:00 | 2 | W3 | ACCEPT, STAGE 2 PASS @ 8829242 | full gate ran on this exact SHA (see W1b line); stage-1/ and stage-2/ unchanged since. Listed gaps: B1 (stage 1 export holds only the held value), B2 (15+ builds at once with calls near 0.9 s pass the 10 s bound; coordinator-2 chose to keep it). Live Nimble untested, no key
 2026-12-28T00:41-08:00 | 2 | - | STAGE 2 PASS @ 8829242 | reviewer-2 ACCEPT with B1 and B2 listed: harness host + isolated 122 + 12 passed, "claimed stage: 2"; 147 unit, 19 API, 15 browser tests; all own lanes
 2026-12-28T00:41-08:00 | 2 | - | final | tagged stage-2-final (service code identical to 8829242); stage-2 copied to stage-3; stage-3 spec opened only after this
+2026-12-28T00:46-08:00 | 3 | - | started | stage-3/ is a verbatim copy of stage-2-final (cfc017e)
+2026-12-28T00:46-08:00 | 3 | - | planned | stage-3/PLAN.md: 85 requirements; W1 times, executives, history, feed, as_of, values; W2 upgrades and restarts; W3 executives on screens; W4 audit. BLOCKERS.md B3 opened (stage 2 export holds only the last ready build); B2 carried
+2026-12-28T00:46-08:00 | 3 | W1 | dispatched | full spec + W1 to implementer; reviewer-2 writing spec-only checks first
+2026-12-28T00:46-08:00 | 3 | W2, W3 | dispatched | queued behind the W1 handoff so review and build overlap

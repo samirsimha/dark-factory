@@ -27,3 +27,13 @@
 - Why it stays open: W1 used its 3 rounds and W1b its one attempt. Complete values were preferred to the time bound under heavy load.
 - Untaken fix: `checks/s2/w1b-suggestion.diff` by reviewer-2 judges the provider by its fastest answers. It ended 25 builds at once in 8.1 s and still passed `c2_cut.sh`, but was never committed or gated.
 - Reproduce: `DELAY=0.9 checks/s2/rv_load.sh <image> 15 25`.
+
+## B3 Stage 2 export holds only the last ready build (stage 3, R63)
+
+- Needed: `stage-3.md`, "Upgrades": a stage 2 import keeps every build the stage 2 service made, each with its time, outcome, spending, candidates and page versions.
+- Found: `stage-2/app.py` `run_build` overwrites `fields` and `evidence` on every ready build and records nothing for a failed one. `h_export` writes that last ready build and one `spent_units` total.
+- Effect: after a stage 2 import of a dossier that was refreshed there, `as_of` before the last ready build is 404, earlier page versions are missing from `/values`, `learned_at` starts at the last ready build, and all units count for that one build. A dossier built once and not refreshed is complete.
+- Why it stays open: `stage-2/` was frozen as `stage-2-final` before the stage 3 spec could be opened, and import may not call a provider.
+- What stage 3 does: rebuilds the last ready build in full, including `true_from` from its kept page texts. Its own list of builds is complete and exported.
+
+B2 also applies to `stage-3/`, which starts from the same gathering code. Its work item used up its rounds in stage 2, so it is carried, not reworked.
