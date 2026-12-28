@@ -11,6 +11,7 @@ import time
 import pytest
 
 import mock_check as m
+import rules  # noqa: E402  (mock_check puts the stage folder on the path)
 
 sync_api = pytest.importorskip("playwright.sync_api")
 expect = sync_api.expect
@@ -413,3 +414,78 @@ def test_shared_route_is_json_without_html_accept(token):
             assert r.headers["Content-Type"].startswith(kind)
             assert r.headers["Vary"] == "Accept" and r.headers["Cache-Control"] == "no-store"
             json.loads(r.read()) if kind == "application/json" else r.read()
+
+
+# ---------------------------------------------------------------- executives (stage 3)
+
+def import_executives(domain, people):
+    """A stage 3 dossier whose one build found `people`: (title, name, url)."""
+    cands = [{"title": t, "value": n, "url": u, "excerpt": f"{n} is the {t.upper()}.", "provider": "nimble",
+              "kind": None, "published_at": None, "retrieved_at": m.FIX["now"], "true_from": None,
+              "learned_at": m.FIX["now"]} for t, n, u in people]
+    fields = {name: rules.unknown_field() for name in rules.ALL_FIELDS}
+    fields["executives"] = rules.executives_result(cands)
+    if cands:
+        fields["executives"]["learned_at"] = m.FIX["now"]
+    build = {"time": m.FIX["now"], "outcome": "ready", "units": 7, "fields": fields, "versions": [],
+             "pages": [], "claims": []}
+    state = m.http(BASE, "GET", "/_test/export")[1]
+    state["state"].update(dossier_seq=1, feed=[], feed_seq=0, dossiers=[{
+        "dossier_id": "d_1", "domain": domain, "state": "ready", "fields": fields, "researched_at": m.FIX["now"],
+        "spent_units": 7, "builds": [build], "history": {n: [] for n in rules.ALL_FIELDS}, "earlier_units": 0}])
+    assert m.http(BASE, "POST", "/_test/import", state)[0] == 204
+
+
+def executives_section(page):
+    section = page.get_by_role("region", name="Executives")
+    expect(section).to_be_visible()
+    expect(section.locator("[data-testid]")).to_have_count(0)
+    assert section.get_attribute("data-testid") is None
+    return section
+
+
+def test_executives_known_and_contested(page, token):
+    login(page)
+    import_executives(DOM, [("cto", "Ben Okafor", "https://a.test/cto"), ("cfo", "Ana Silva", "https://a.test/cfo"),
+                            ("cfo", "Mia Chen", "https://b.test/cfo")])
+    page.goto(f"{BASE}/dossiers/{DOM}")
+    section = executives_section(page)
+    cards = section.get_by_role("article")
+    expect(cards).to_have_count(2)
+    expect(cards.nth(0)).to_contain_text("Chief financial officer")
+    expect(cards.nth(0)).to_contain_text("Ana Silva")
+    expect(cards.nth(0)).to_contain_text("Sources disagree. Also reported: Mia Chen.")
+    expect(cards.nth(0).locator("figure")).to_have_count(1)
+    expect(cards.nth(0).locator("a")).to_have_attribute("href", "https://a.test/cfo")
+    expect(cards.nth(1)).to_contain_text("Chief technology officer")
+    expect(cards.nth(1)).to_contain_text("Known")
+    expect(section).not_to_contain_text("Chief operating officer")
+    # the counts, the evidence screen and /contested stay on the six fields
+    expect(page.get_by_text("0 known · 0 contested · 6 unknown")).to_be_visible()
+    page.get_by_test_id("dossier-evidence-link").click()
+    expect(page.get_by_test_id("evidence-ceo")).to_be_visible()
+    expect(page.get_by_text("Ana Silva")).to_have_count(0)
+    page.goto(BASE + "/contested")
+    expect(page.get_by_test_id("empty-contested")).to_be_visible()
+
+
+def test_executives_unknown_and_imported_from_stage_2(page, token):
+    login(page)
+    import_executives(DOM, [])
+    page.goto(f"{BASE}/dossiers/{DOM}")
+    expect(executives_section(page)).to_contain_text("No chief financial, operating or technology officer was found.")
+    import_dossiers((DOM, with_ceo("Dana Ruiz")))      # a stage 2 export's shape
+    page.get_by_test_id("dossier-reload").click()
+    expect(page.get_by_test_id("field-value-ceo")).to_have_text("Dana Ruiz")
+    expect(executives_section(page)).to_contain_text("was found.")
+
+
+def test_executives_long_names_do_not_scroll_sideways(page, token):
+    page.set_viewport_size({"width": 375, "height": 800})
+    login(page)
+    long = "Maximiliana" + "bartholomew" * 8 + " Featherstonehaugh" + "worthington" * 6
+    import_executives(DOM, [("cfo", long, "https://" + "very-long-host-name-" * 3 + ".test/x"),
+                            ("cfo", long + "son", "https://a.test/y")])
+    page.goto(f"{BASE}/dossiers/{DOM}")
+    expect(executives_section(page)).to_contain_text(long)
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")

@@ -6,13 +6,41 @@ import { reader } from "./reader.js";
 
 const POLL_MS = 1500;
 
-function citation(field, c, n, candidates) {
-  const known = candidates.find((k) => k.url === c.url && k.excerpt === c.excerpt && k.provider === c.provider);
-  return el("figure", { class: "citation", ...testid(`citation-${field}-${n}`, { "data-provider": c.provider }) },
+function sourced(attrs, c, known) {
+  return el("figure", { class: "citation", ...attrs },
     quote(c.excerpt),
     el("figcaption", {}, sourceLink(c.url),
       metaLine(known && format.kind(known.kind), known && format.published(known.published_at),
         format.provider(c.provider))));
+}
+
+function citation(field, c, n, candidates) {
+  const known = candidates.find((k) => k.url === c.url && k.excerpt === c.excerpt && k.provider === c.provider);
+  return sourced(testid(`citation-${field}-${n}`, { "data-provider": c.provider }), c, known);
+}
+
+// One person per title. These carry no test id: the screens' ids name the six fields only.
+function executiveCard(member, candidates) {
+  const ofTitle = candidates.filter((c) => c.title === member.title);
+  const others = [...new Set(ofTitle.filter((c) => c.value !== member.name).map((c) => c.value))];
+  const status = others.length ? "contested" : "known";
+  return el("article", { class: `panel field field-${status}` },
+    el("div", { class: "field-head" },
+      el("h3", {}, format.TITLES[member.title] || member.title),
+      el("p", { class: "value" }, member.name),
+      statusBadge(status),
+      others.length ? el("p", { class: "disagree" }, `Sources disagree. Also reported: ${others.join("; ")}.`) : null),
+    el("div", { class: "citations" },
+      ofTitle.filter((c) => c.value === member.name).map((c) => sourced({}, c, c))));
+}
+
+function executives(field, building) {
+  const members = field?.value || [];
+  return el("section", { class: "executives", "aria-labelledby": "executives-heading" },
+    el("h2", { id: "executives-heading" }, "Executives"),
+    members.length
+      ? members.map((m) => executiveCard(m, field.candidates || []))
+      : el("p", { class: "muted" }, building ? "Researching…" : "No chief financial, operating or technology officer was found."));
 }
 
 function fieldCard(domain, name, field, building) {
@@ -101,7 +129,8 @@ export function dossierScreen(main, ctx, domain) {
         doc.researched_at ? "The last run could not reach any source. The values below are from the run before."
           : "The last run could not reach any source. Refresh to try again.") : null,
       el("p", { class: "summary" }, `${count("known")} known · ${count("contested")} contested · ${count("unknown")} unknown`),
-      format.FIELDS.map((name) => fieldCard(domain, name, doc.fields[name], building)));
+      format.FIELDS.map((name) => fieldCard(domain, name, doc.fields[name], building)),
+      executives(doc.fields.executives, building));
   }
 
   function showWrite() {

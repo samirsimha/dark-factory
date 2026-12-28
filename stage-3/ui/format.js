@@ -6,6 +6,8 @@ export const LABELS = {
   founded_year: "Founded", headcount_range: "Headcount", funding_total: "Total funding",
 };
 
+export const TITLES = { cfo: "Chief financial officer", coo: "Chief operating officer", cto: "Chief technology officer" };
+
 const KINDS = { own: "Company site", filing: "Registry filing", news: "News report", aggregator: "Data aggregator" };
 const PROVIDERS = { nimble: "Nimble", tavily: "Tavily", kernel: "Kernel", browserbase: "Browserbase" };
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August",

@@ -120,6 +120,8 @@ input { width: 100%; min-width: 0; min-height: 2.75rem; padding: var(--s2) var(-
 .row-side { flex: 0 1 18rem; }
 .values { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); }
 
+.executives { margin-top: var(--s5); }
+
 @media (max-width: 40rem) {
   .field { grid-template-columns: minmax(0, 1fr); }
   .field .citations, .no-source { grid-column: 1; grid-row: auto; }
