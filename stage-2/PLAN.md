@@ -25,6 +25,7 @@ Evidence is filled in from reviewer verdicts only.
 ## Work items
 
 - **W1 Evidence and candidates** (API only): R1-R41, R76-R82.
+- **W1b Reading cutoff** (split from W1 after its third reject; one attempt, then BLOCKERS.md): R11, R12, R15 when calls are slow or refused. Check: `checks/s2/c2_cut.sh`.
 - **W2 Screens**: R42-R75, R83-R84.
 - **W3 Stage audit**: reviewer runs the whole stage on one SHA; fixes go to the implementer.
 
