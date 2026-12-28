@@ -13,6 +13,7 @@ from aiohttp import web
 
 import research as research_mod
 import rules
+import screens
 
 FIELD_NAMES = research_mod.FIELD_NAMES
 MISSING = object()
@@ -668,6 +669,10 @@ async def dispatch(request):
     raw = None
     if method == "GET" and path == "/health":
         return jresp(200, {"status": "ok"})
+    if method == "GET":
+        page = screens.answer(request)
+        if page is not None:
+            return page
     if method == "GET" and path == "/_test/export":
         return h_export(request)
     if method in ("POST", "PUT", "PATCH", "DELETE"):
@@ -711,7 +716,7 @@ async def errors(request, handler):
 
 
 def make_app():
-    app = web.Application(middlewares=[errors], client_max_size=512 * 1024 * 1024)
+    app = web.Application(middlewares=[screens.shared_route_headers, errors], client_max_size=512 * 1024 * 1024)
     app.router.add_route("*", "/{tail:.*}", dispatch)
     return app
 
