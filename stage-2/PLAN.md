@@ -95,44 +95,44 @@ Evidence is filled in from reviewer verdicts only.
 ### Screens (W2)
 | # | Requirement | Owner | Status | Evidence |
 |---|---|---|---|---|
-| R42 | `/`, `/dossiers/{domain}`, `/dossiers/{domain}/evidence`, `/contested`, `/signup`, `/login` open directly by URL | implementer | open | |
-| R43 | `Accept: text/html` gives the UI on the shared route; anything else gives JSON | implementer | open | |
-| R44 | The domain in a browser route is normalised | implementer | open | |
-| R45 | Every listed `data-testid` exists with its stated attributes and presence rule | implementer | open | |
-| R46 | Signup, login, logout; `auth-error` only when there is one; `current-user` on every signed-in screen | implementer | open | |
-| R47 | Research form: 202 or 200 opens the normalised domain; an existing dossier starts no build | implementer | open | |
-| R48 | `research-error` on refusal, including an invalid domain | implementer | open | |
-| R49 | `dossier-search` filters as `q`; list ordered by domain; every page of the API list is read | implementer | open | |
-| R50 | `dossier-item-{domain}` has `data-state`, the domain, the legal name when known, and the link | implementer | open | |
-| R51 | `empty-dossiers`, `empty-contested`, `evidence-empty-{field}` replace the empty content | implementer | open | |
-| R52 | `dossier-domain` and `dossier-state` have exact text; `dossier-spent` has `data-units` | implementer | open | |
-| R53 | `dossier-researched-at` absent when null | implementer | open | |
-| R54 | Six `field-{field}` in stage 1 order with `data-status`; `field-value` only with a value, `data-value` as API text | implementer | open | |
-| R55 | `field-contested` only when contested | implementer | open | |
-| R56 | `citation-{field}-{n}` in API order, excerpt, exact `href`, `data-provider` | implementer | open | |
-| R57 | `dossier-not-found` replaces the fields when there is no dossier | implementer | open | |
-| R58 | While `building`, reads at least every 2 s, then shows new fields with no reload | implementer | open | |
-| R59 | Evidence screen: six containers, candidates in API order with every `data-*` attribute | implementer | open | |
-| R60 | Contested screen: every contested field of every dossier, by domain then field order; every distinct value; link to evidence | implementer | open | |
-| R61 | After any successful action the page shows the new state with no manual reload | implementer | open | |
-| R62 | Latest read wins for reload and for reads while building, whatever order responses arrive in | implementer | open | |
-| R63 | A read started before a successful refresh does not overwrite the state after it | implementer | open | |
-| R64 | A refresh while another client's build runs is followed to its end | implementer | open | |
-| R65 | Lost response: `*-uncertain` shown, not `*-error`; the retry reuses key and body | implementer | open | |
-| R66 | A successful retry removes error and uncertainty, shows the dossier, starts at most one build | implementer | open | |
-| R67 | No polling except while `building` | implementer | open | |
-| R68 | Signed-in browser stays signed in across a stage 1 to stage 2 export and import; lost request recovers after it with no page reload | implementer | open | |
+| R42 | `/`, `/dossiers/{domain}`, `/dossiers/{domain}/evidence`, `/contested`, `/signup`, `/login` open directly by URL | implementer | accepted | W2 ACCEPT @ e265832 |
+| R43 | `Accept: text/html` gives the UI on the shared route; anything else gives JSON | implementer | accepted | W2 ACCEPT @ e265832 |
+| R44 | The domain in a browser route is normalised | implementer | accepted | W2 ACCEPT @ e265832 |
+| R45 | Every listed `data-testid` exists with its stated attributes and presence rule | implementer | accepted | W2 ACCEPT @ e265832 |
+| R46 | Signup, login, logout; `auth-error` only when there is one; `current-user` on every signed-in screen | implementer | accepted | W2 ACCEPT @ e265832 |
+| R47 | Research form: 202 or 200 opens the normalised domain; an existing dossier starts no build | implementer | accepted | W2 ACCEPT @ e265832 |
+| R48 | `research-error` on refusal, including an invalid domain | implementer | accepted | W2 ACCEPT @ e265832 |
+| R49 | `dossier-search` filters as `q`; list ordered by domain; every page of the API list is read | implementer | accepted | W2 ACCEPT @ e265832 |
+| R50 | `dossier-item-{domain}` has `data-state`, the domain, the legal name when known, and the link | implementer | accepted | W2 ACCEPT @ e265832 |
+| R51 | `empty-dossiers`, `empty-contested`, `evidence-empty-{field}` replace the empty content | implementer | accepted | W2 ACCEPT @ e265832 |
+| R52 | `dossier-domain` and `dossier-state` have exact text; `dossier-spent` has `data-units` | implementer | accepted | W2 ACCEPT @ e265832 |
+| R53 | `dossier-researched-at` absent when null | implementer | accepted | W2 ACCEPT @ e265832 |
+| R54 | Six `field-{field}` in stage 1 order with `data-status`; `field-value` only with a value, `data-value` as API text | implementer | accepted | W2 ACCEPT @ e265832 |
+| R55 | `field-contested` only when contested | implementer | accepted | W2 ACCEPT @ e265832 |
+| R56 | `citation-{field}-{n}` in API order, excerpt, exact `href`, `data-provider` | implementer | accepted | W2 ACCEPT @ e265832 |
+| R57 | `dossier-not-found` replaces the fields when there is no dossier | implementer | accepted | W2 ACCEPT @ e265832 |
+| R58 | While `building`, reads at least every 2 s, then shows new fields with no reload | implementer | accepted | W2 ACCEPT @ e265832 |
+| R59 | Evidence screen: six containers, candidates in API order with every `data-*` attribute | implementer | accepted | W2 ACCEPT @ e265832 |
+| R60 | Contested screen: every contested field of every dossier, by domain then field order; every distinct value; link to evidence | implementer | accepted | W2 ACCEPT @ e265832 |
+| R61 | After any successful action the page shows the new state with no manual reload | implementer | accepted | W2 ACCEPT @ e265832 |
+| R62 | Latest read wins for reload and for reads while building, whatever order responses arrive in | implementer | accepted | W2 ACCEPT @ e265832 |
+| R63 | A read started before a successful refresh does not overwrite the state after it | implementer | accepted | W2 ACCEPT @ e265832 |
+| R64 | A refresh while another client's build runs is followed to its end | implementer | accepted | W2 ACCEPT @ e265832 |
+| R65 | Lost response: `*-uncertain` shown, not `*-error`; the retry reuses key and body | implementer | accepted | W2 ACCEPT @ e265832 |
+| R66 | A successful retry removes error and uncertainty, shows the dossier, starts at most one build | implementer | accepted | W2 ACCEPT @ e265832 |
+| R67 | No polling except while `building` | implementer | accepted | W2 ACCEPT @ e265832 |
+| R68 | Signed-in browser stays signed in across a stage 1 to stage 2 export and import; lost request recovers after it with no page reload | implementer | accepted | W2 ACCEPT @ e265832 |
 
 ### Visual quality (W2)
 | # | Requirement | Owner | Status | Evidence |
 |---|---|---|---|---|
-| R69 | Value and status are the clearest things on the dossier, citations directly beside them | implementer | open | |
-| R70 | Known, unknown, contested, building, failed, loading, successful, refused and uncertain look distinct, not by colour alone | implementer | open | |
-| R71 | Money, years, ranges, times, provider and kind are written for people | implementer | open | |
-| R72 | No horizontal page scroll at 375 px or desktop, with long excerpts, URLs and domains | implementer | open | |
-| R73 | Visible labels, visible keyboard focus, sufficient contrast (WCAG AA) | implementer | open | |
-| R74 | Empty, loading and error states; the same navigation on every route | implementer | open | |
-| R75 | Excerpts are quoted text and link to their URL; page data is never inserted as HTML | implementer | open | |
+| R69 | Value and status are the clearest things on the dossier, citations directly beside them | implementer | accepted | W2 ACCEPT @ e265832 |
+| R70 | Known, unknown, contested, building, failed, loading, successful, refused and uncertain look distinct, not by colour alone | implementer | accepted | W2 ACCEPT @ e265832 |
+| R71 | Money, years, ranges, times, provider and kind are written for people | implementer | accepted | W2 ACCEPT @ e265832 |
+| R72 | No horizontal page scroll at 375 px or desktop, with long excerpts, URLs and domains | implementer | accepted | W2 ACCEPT @ e265832 |
+| R73 | Visible labels, visible keyboard focus, sufficient contrast (WCAG AA) | implementer | accepted | W2 ACCEPT @ e265832 |
+| R74 | Empty, loading and error states; the same navigation on every route | implementer | accepted | W2 ACCEPT @ e265832 |
+| R75 | Excerpts are quoted text and link to their URL; page data is never inserted as HTML | implementer | accepted | W2 ACCEPT @ e265832 |
 
 ### Stage 1 rules that must still hold
 | # | Requirement | Owner | Status | Evidence |
@@ -144,5 +144,11 @@ Evidence is filled in from reviewer verdicts only.
 | R80 | Every provider request goes through `web_router` | implementer | open | |
 | R81 | Starts with only `PORT`, healthy in 60 s at 2 vCPU and 3 GiB, no runtime outbound except providers | implementer | open | |
 | R82 | `failed` only when no provider call succeeded; a failed build keeps fields and candidates | implementer | open | |
-| R83 | UI assets are inside the image | implementer | open | |
-| R84 | `RUN.md` builds and starts stage 2 with one command | implementer | open | |
+| R83 | UI assets are inside the image | implementer | accepted | W2 ACCEPT @ e265832 |
+| R84 | `RUN.md` builds and starts stage 2 with one command | implementer | accepted | W2 ACCEPT @ e265832 |
+
+## Known gaps carried out of review
+
+- G1 (R65, not blocking): if the session ends while a request's outcome is unknown, signing in again drops the saved key, so a retry uses a new one. Found by reviewer-2 by reading `ui/screen-auth.js`; not run.
+- G2 (R4, R15): the largest companies cannot have every page rendered in 80 units, so some third-party pages are read from raw text only.
+- G3: every query contains the domain, so a page that uses only the company's name can be missed.
