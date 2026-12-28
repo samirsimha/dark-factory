@@ -32,13 +32,13 @@ function route(path) {
   return { title: domain, screen: (m, c) => screen(m, c, domain) };
 }
 
-function header(active) {
+function header(active, signingIn = false) {
   const s = session.get();
   const link = (href, text) => el("a", { href, "aria-current": href === active ? "page" : null }, text);
   fill(document.getElementById("top"),
     el("a", { class: "brand", href: "/" }, "Dossier"),
     el("nav", { "aria-label": "Main" }, link("/", "Dossiers"), link("/contested", "Contested")),
-    el("div", { class: "account" }, s ? [
+    el("div", { class: "account" }, signingIn ? [] : s ? [
       el("span", { class: "who", ...testid("current-user") }, `Signed in as ${s.name}`),
       el("button", {
         type: "button", ...testid("logout-button"),
@@ -67,6 +67,8 @@ function render({ focus = false } = {}) {
     go,
     expired() { session.clear(); render(); },
     onLeave: (stop) => leaving.push(stop),
+    // while a sign-in is being sent, the header names nobody: the old session may be dead
+    signingIn: (busy) => header(found?.nav, busy),
   };
   if (found) found.screen(main, ctx);
   else add(main, el("div", { class: "panel empty" }, el("h1", {}, "Page not found"), el("a", { href: "/" }, "Go to the dossiers")));

@@ -9,6 +9,7 @@ import asyncio
 import os
 import re
 import time
+import weakref
 
 import rules
 import support
@@ -114,6 +115,22 @@ def research_schema():
             "additionalProperties": False}
 
 
+# ---------------------------------------------------------------- load
+
+# Each provider call costs CPU on the one event loop. With hundreds of builds running, an
+# API request would wait behind all of their calls; this bounds what it can wait behind.
+CALLS_AT_ONCE = 128
+_gates = weakref.WeakKeyDictionary()   # event loop -> semaphore
+
+
+def gate():
+    loop = asyncio.get_running_loop()
+    g = _gates.get(loop)
+    if g is None:
+        g = _gates[loop] = asyncio.Semaphore(CALLS_AT_ONCE)
+    return g
+
+
 # ---------------------------------------------------------------- page tests
 
 # Wording that says a script fills part of a page. A false alarm costs a render (3 units);
@@ -177,7 +194,8 @@ class Build:
             while True:
                 actual = cost  # billed unless an error status says otherwise
                 try:
-                    val = await fn()
+                    async with gate():
+                        val = await fn()
                     self.any_ok = True
                     return "ok", val
                 except asyncio.CancelledError:

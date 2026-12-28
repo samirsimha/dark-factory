@@ -29,12 +29,14 @@ export function authScreen(main, ctx, signup) {
     if (button.disabled) return;
     button.disabled = true;
     fill(messages);
+    ctx.signingIn(true);
     const value = (name) => form.elements.namedItem(name).value;
     const body = { email: value("email"), password: value("password") };
     if (signup) body.display_name = value("display-name");
     const answer = await call("POST", `/auth/${prefix}`, { body });
     if (!ctx.alive()) return;
     button.disabled = false;
+    ctx.signingIn(false);
     if ((answer.status === 200 || answer.status === 201) && answer.body.token) {
       research.forget();
       refresh.forget();
