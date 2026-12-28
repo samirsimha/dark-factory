@@ -25,3 +25,4 @@ time | stage | item | event | note
 2026-12-27T22:52-08:00 | 2 | - | planned | stage-2/PLAN.md: 84 requirements, W1 evidence and candidates, W2 screens, W3 audit; BLOCKERS.md B1 opened
 2026-12-27T22:53-08:00 | 2 | W1 | dispatched | full spec (2 msgs) + W1 evidence and candidates to implementer; reviewer-2 writing spec-only checks
 2026-12-27T22:53-08:00 | 2 | W2 | dispatched | browser screens to implementer, queued behind the W1 handoff so review and build overlap
+2026-12-27T23:19-08:00 | 2 | W1 | REJECT r1 @ 84af400 | drops search results whose snippet does not name the company (2 supported values missed, 41 units unspent); leftover renders go to silent pages first, so a value no browser shows is asserted (21 of 27 unverified sample pages avoidable). Otherwise: sample 12/12 candidates exact, upgrade, export, 429s, faults, load clean; pytest 135 + 19x3 with mock; harness host + isolated stage 1 122 passed, stage 2 3/12 (9 are W2 screens)
