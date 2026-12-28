@@ -361,6 +361,7 @@ class Build:
         """Spend what is left. A page that states a value must be checked in a browser
         before one that states nothing; pages not yet seen to name the company come between."""
         await self.render(self.states_something)
+        await self.render(lambda p: looks_scripted(p["text"]))  # it may state more than it shows
         await asyncio.gather(*[self.read(u, 0) for u in self.unnamed])
         await self.render(lambda p: self.states_something(p) or looks_scripted(p["text"]))
         await self.render(lambda p: True)

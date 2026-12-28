@@ -171,3 +171,12 @@ def test_pages_that_state_a_value_are_rendered_before_silent_ones():
     out, _ = run(r)
     assert [c["value"] for c in out["fields"]["founded_year"]["candidates"]] == [2010]
     assert out["spent_units"] == cost(r.calls) <= 80
+
+
+def test_a_script_marked_page_is_rendered_before_unnamed_pages_are_read():
+    name_free = "Kind: news\n\nThe fair ran all week."
+    pages = {f"https://n{i:02d}.test/a": ("Fair report", name_free, name_free) for i in range(60)}
+    pages["https://registry.test/a"] = ("Acme Robotics", "Kind: filing\n\nThe entry of Acme Robotics is loading.",
+                                        "Kind: filing\n\nThe registered name is Acme Robotics Ltd.")
+    out, _ = run(Listed(pages))
+    assert out["fields"]["legal_name"]["value"] == "Acme Robotics Ltd"
