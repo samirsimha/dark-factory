@@ -11,7 +11,7 @@
 ## B2 Builds can pass 10 s when many run at once against slow calls (stage 2, R12)
 
 - Needed: `stage-1.md` section 8: a build whose provider calls each answer within one second ends within 10 seconds.
-- Found by reviewer-2 at `8829242`, every provider call delayed 0.9 s, new domains requested at once:
+- Found by reviewer-2 at `60c6a05`, every provider call delayed 0.9 s, new domains requested at once:
 
   | At once | Last build ends | Builds over 10 s |
   |---|---|---|
@@ -23,7 +23,7 @@
 
   With an instant provider, 50 builds at once end in 4.2 s.
 - Cause: a build stops reading extra search results after 6 s, unless one of its calls took over 1.2 s, which it reads as a slow provider. Under load the service itself makes some calls that slow. The coordinator's W1b ask set that "any slow call" rule.
-- Tried: `e265832` keeps the cutoff for every non-live provider. It holds 10 s up to 35 builds at once, but loses supported values at 3 s per call and after three 429s per call.
+- Tried: `574ad84` keeps the cutoff for every non-live provider. It holds 10 s up to 35 builds at once, but loses supported values at 3 s per call and after three 429s per call.
 - Why it stays open: W1 used its 3 rounds and W1b its one attempt. Complete values were preferred to the time bound under heavy load.
 - Untaken fix: `checks/s2/w1b-suggestion.diff` by reviewer-2 judges the provider by its fastest answers. It ended 25 builds at once in 8.1 s and still passed `c2_cut.sh`, but was never committed or gated.
 - Reproduce: `DELAY=0.9 checks/s2/rv_load.sh <image> 15 25`.

@@ -1,7 +1,7 @@
 # Stage 3 plan and requirement ledger
 
 Specs: `challenges/dossier/spec/stage-3.md` on top of `stage-1.md` and `stage-2.md` (kickoff kit). The stage 4 spec is not opened until this folder is final.
-Start: `cfc017e`, a verbatim copy of `stage-2-final`. Work only in `stage-3/`.
+Start: `d0daf73`, a verbatim copy of `stage-2-final`. Work only in `stage-3/`.
 
 Status values: `open`, `built` (handed off), `accepted` (reviewer verdict on a SHA), `gap` (see BLOCKERS.md).
 Evidence is filled in from reviewer verdicts only.
