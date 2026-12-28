@@ -49,7 +49,7 @@ Evidence is filled in from reviewer verdicts only.
 | R9 | A 429 costs nothing | implementer | open | |
 | R10 | The same call is not repeated within 1 s of its 429 | implementer | open | |
 | R11 | Up to three 429s in a row are survived: a fourth attempt is made for every call type | implementer | open | |
-| R12 | A build under 10 s when calls answer within 1 s, not counting time waiting after a 429 | implementer | open | |
+| R12 | A build under 10 s when calls answer within 1 s, not counting time waiting after a 429 | implementer | gap | holds for up to 10 builds at once; BLOCKERS.md B2 |
 | R13 | Exactly one answered search per build has the bare domain as its query, under 429s too | implementer | open | |
 | R14 | Service runs with the four new browser-vendor variables set or unset | implementer | open | |
 

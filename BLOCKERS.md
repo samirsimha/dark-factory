@@ -7,3 +7,23 @@
 - Effect: after a stage 1 import, a field whose sources disagreed shows only the held value, as `known`, until its next refresh. Fields whose sources agreed are complete, up to that citation limit.
 - Why it stays open: import may not call a provider, and `stage-1/` is frozen at `stage-1-final` by the dispatch and by the event rules.
 - What stage 2 does: builds candidates from every citation the export holds. Its own exports keep the served texts, so later upgrades do not repeat this.
+
+## B2 Builds can pass 10 s when many run at once against slow calls (stage 2, R12)
+
+- Needed: `stage-1.md` section 8: a build whose provider calls each answer within one second ends within 10 seconds.
+- Found by reviewer-2 at `8829242`, every provider call delayed 0.9 s, new domains requested at once:
+
+  | At once | Last build ends | Builds over 10 s |
+  |---|---|---|
+  | 10 | 7.2 s | 0 |
+  | 15 | 13.1 s | 4 |
+  | 25 | 15.9 s | 14 |
+  | 35 | 18.7 s | 19 |
+  | 50 | 24.7 s | 37 |
+
+  With an instant provider, 50 builds at once end in 4.2 s.
+- Cause: a build stops reading extra search results after 6 s, unless one of its calls took over 1.2 s, which it reads as a slow provider. Under load the service itself makes some calls that slow. The coordinator's W1b ask set that "any slow call" rule.
+- Tried: `e265832` keeps the cutoff for every non-live provider. It holds 10 s up to 35 builds at once, but loses supported values at 3 s per call and after three 429s per call.
+- Why it stays open: W1 used its 3 rounds and W1b its one attempt. Complete values were preferred to the time bound under heavy load.
+- Untaken fix: `checks/s2/w1b-suggestion.diff` by reviewer-2 judges the provider by its fastest answers. It ended 25 builds at once in 8.1 s and still passed `c2_cut.sh`, but was never committed or gated.
+- Reproduce: `DELAY=0.9 checks/s2/rv_load.sh <image> 15 25`.
