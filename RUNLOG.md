@@ -40,3 +40,5 @@ time | stage | item | event | note
 2026-12-28T00:46-08:00 | 3 | - | planned | stage-3/PLAN.md: 85 requirements; W1 times, executives, history, feed, as_of, values; W2 upgrades and restarts; W3 executives on screens; W4 audit. BLOCKERS.md B3 opened (stage 2 export holds only the last ready build); B2 carried
 2026-12-28T00:46-08:00 | 3 | W1 | dispatched | full spec + W1 to implementer; reviewer-2 writing spec-only checks first
 2026-12-28T00:46-08:00 | 3 | W2, W3 | dispatched | queued behind the W1 handoff so review and build overlap
+2026-12-28T00:49-08:00 | 3 | - | paused | usage limit; last file changes at 00:49. W1 partly written, uncommitted; reviewer-2's checks partly written
+2026-12-28T15:01-08:00 | 3 | - | resumed | Samir asked to continue from where the limit hit; implementer and reviewer-2 told to resume. About 14 h 12 min idle, not build time
