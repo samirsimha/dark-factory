@@ -193,3 +193,16 @@ def test_other_companies_results_never_take_the_units_a_company_page_needs():
     out, _ = run(r)
     assert len(out["fields"]["founded_year"]["candidates"]) == 6
     assert out["spent_units"] == cost(r.calls) <= 80
+
+
+@pytest.mark.parametrize("base,read", [
+    (None, True), ("https://sdk.nimbleway.com", True), ("http://web:8080/nimble", False)])
+def test_only_mock_mode_stops_reading_for_time(base, read, monkeypatch):
+    if base is None:
+        monkeypatch.delenv("NIMBLE_BASE_URL", raising=False)
+    else:
+        monkeypatch.setenv("NIMBLE_BASE_URL", base)
+    monkeypatch.setattr(research, "UNNAMED_SECONDS", 0)   # as if the build were already slow
+    body = "Kind: news\n\nThe fair ran all week. Acme Robotics is headquartered in Lisbon."
+    out, _ = run(Listed({"https://dailynews.test/fair": ("Fair report", body, body)}))
+    assert (out["fields"]["hq_city"]["value"] == "Lisbon") is read

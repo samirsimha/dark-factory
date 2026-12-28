@@ -10,6 +10,7 @@ import os
 import re
 import time
 import weakref
+from urllib.parse import urlparse
 
 import rules
 import support
@@ -26,13 +27,21 @@ RESULTS_PER_SEARCH = 10
 SEARCH_ROUNDS = 3          # rounds after the first; each round's queries run together
 ROUND_QUERIES = 4
 EXTRACT_CONCURRENCY = 24
-UNNAMED_SECONDS = 6          # later than this, no new batch of other results is started
+# Later than this, no new batch of other results is started. Live providers are slower: a
+# build does not stop gathering for time in its first 120 s (stage 1 section 8).
+UNNAMED_SECONDS = 6
+LIVE_GATHER_SECONDS = 120
 ATTEMPTS = 4               # a call answered 429 is made up to this many times
 RATE_WAIT = 1.05           # the same call < 1 s after a 429 is refused again
 RETRY_WAIT = 1.1           # other refusals
 # an empty base URL would make every call fail: treat it as unset
 if os.environ.get("NIMBLE_BASE_URL", None) == "":
     os.environ.pop("NIMBLE_BASE_URL")
+
+
+def is_live():
+    base = os.environ.get("NIMBLE_BASE_URL")
+    return not base or urlparse(base).hostname == "sdk.nimbleway.com"
 
 
 def unknown_field():
@@ -421,7 +430,7 @@ class Build:
             await asyncio.gather(*list(self.tasks.values()))
             await research_task
             await self.read_cited()
-            await self.finish(started + UNNAMED_SECONDS)
+            await self.finish(started + (LIVE_GATHER_SECONDS if is_live() else UNNAMED_SECONDS))
         finally:
             for t in [research_task, *self.tasks.values()]:
                 if not t.done():
