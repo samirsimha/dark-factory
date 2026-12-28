@@ -180,3 +180,16 @@ def test_a_script_marked_page_is_rendered_before_unnamed_pages_are_read():
                                         "Kind: filing\n\nThe registered name is Acme Robotics Ltd.")
     out, _ = run(Listed(pages))
     assert out["fields"]["legal_name"]["value"] == "Acme Robotics Ltd"
+
+
+def test_other_companies_results_never_take_the_units_a_company_page_needs():
+    other = "Kind: news\n\nSomeone else entirely."
+    pages = {f"https://n{i:02d}.test/a": ("Other", other, other) for i in range(80)}
+    for i in range(6):
+        pages[f"https://press{i}.test/a"] = (
+            "Acme Robotics", "Kind: news\n\nAcme Robotics met its customers.",
+            f"Kind: news\n\nAcme Robotics was founded in {2000 + i}.")
+    r = Listed(pages)
+    out, _ = run(r)
+    assert len(out["fields"]["founded_year"]["candidates"]) == 6
+    assert out["spent_units"] == cost(r.calls) <= 80

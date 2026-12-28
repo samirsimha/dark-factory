@@ -21,9 +21,11 @@ EXTRACT_COST = 1
 RENDER_COST = 3
 CITED_RESERVE = 14         # units kept back for the pages research claims cite
 MAX_SEARCHES = 18
+RESULTS_PER_SEARCH = 10
 SEARCH_ROUNDS = 3          # rounds after the first; each round's queries run together
 ROUND_QUERIES = 4
 EXTRACT_CONCURRENCY = 24
+UNNAMED_SECONDS = 6          # later than this, no new batch of other results is started
 ATTEMPTS = 4               # a call answered 429 is made up to this many times
 RATE_WAIT = 1.05           # the same call < 1 s after a 429 is refused again
 RETRY_WAIT = 1.1           # other refusals
@@ -152,6 +154,7 @@ class Build:
         self.claims = []       # [{"field", "value", "url", "excerpt"}]
         self.tasks = {}        # url -> the task reading it
         self.results = {}      # url -> (search result title, hit count, best rank)
+        self.named = set()     # URLs a search result or a research claim ties to the company
         self.unnamed = []      # found URLs whose result text does not name the company
         self.tried_render = set()
         self.skipped = set()   # URLs not read because of the units kept back
@@ -202,7 +205,7 @@ class Build:
     # -- searches -------------------------------------------------------
     async def search(self, query, retries=1):
         out, val = await self.call(SEARCH_COST, lambda: self.router.search(
-            query, provider="nimble", max_results=10, search_depth="lite"), retries=retries)
+            query, provider="nimble", max_results=RESULTS_PER_SEARCH, search_depth="lite"), retries=retries)
         return list(val.results) if out == "ok" else []
 
     def first_queries(self):
@@ -247,6 +250,7 @@ class Build:
             hay = f"{u} {r.title} {r.description}".lower()
             if self.own(u) or self.domain in hay or self.name.lower() in hay:
                 fresh.append(u)
+                self.named.add(u)
             else:
                 self.unnamed.append(u)
         for u in sorted(fresh, key=lambda u: (not self.own(u), self.results[u][2])):
@@ -265,7 +269,10 @@ class Build:
             return self.take(await self.search(self.domain, retries=2))
         a, b = await asyncio.gather(bare(), self.run_round(self.first_queries()))
         fresh, used = a + b, set()
-        fields = self.first_queries()
+        # Seven queries that together found no more pages than one result list holds: that is
+        # all there is, and the units are better spent reading it. Otherwise look further.
+        if len(fresh) <= RESULTS_PER_SEARCH:
+            return
         variants = [f"{self.domain} news announcement update", f"{self.domain} company profile directory listing",
                     f"{self.domain} about us", f"{self.domain} interview spotlight review"]
         for n in range(SEARCH_ROUNDS):
@@ -332,6 +339,7 @@ class Build:
 
     async def read_cited(self):
         urls = list(dict.fromkeys(c["url"] for c in self.claims))
+        self.named.update(urls)
         await asyncio.gather(*[self.read(u, 0) for u in urls])
         # pages the reserve stopped get another try: cited ones first, then the rest
         for group in (urls, sorted(self.skipped, key=lambda u: (not self.own(u), u))):
@@ -342,6 +350,11 @@ class Build:
     # -- rendering ------------------------------------------------------
     def states_something(self, page):
         return bool(support.page_evidence(page["text"], self.domain))
+
+    def mentions(self, page):
+        """Whether the page's text names the company at all."""
+        text = page["text"].lower()
+        return self.domain in text or self.name.lower() in text
 
     async def render(self, wanted):
         """Render the raw pages `wanted` accepts while units last: script-marked pages
@@ -357,17 +370,31 @@ class Build:
         self.tried_render.update(p["url"] for p in chosen)
         await asyncio.gather(*[self.extract(p["url"], True, 0) for p in chosen])
 
-    async def finish(self):
-        """Spend what is left. A page that states a value must be checked in a browser
-        before one that states nothing; pages not yet seen to name the company come between."""
+    def of_company(self, page):
+        return page["url"] in self.named or self.mentions(page)
+
+    async def finish(self, stop_reading):
+        """Spend what is left. First every page of the company is checked in a browser:
+        those that state a value, then script-marked ones, then silent ones (a browser may
+        show what the raw text does not). Only then are the other results read, a few at a
+        time, so that each one that turns out to name the company can still be rendered."""
         await self.render(self.states_something)
-        await self.render(lambda p: looks_scripted(p["text"]))  # it may state more than it shows
-        await asyncio.gather(*[self.read(u, 0) for u in self.unnamed])
-        await self.render(lambda p: self.states_something(p) or looks_scripted(p["text"]))
-        await self.render(lambda p: True)
+        await self.render(lambda p: self.of_company(p) and looks_scripted(p["text"]))
+        await self.render(self.of_company)
+        waiting = sorted((u for u in self.unnamed if u not in self.tasks),
+                         key=lambda u: (self.results[u][2], u))
+        while waiting and time.monotonic() < stop_reading:
+            room = BUDGET - self.led.total()
+            if room < EXTRACT_COST + RENDER_COST:
+                break
+            size = room // (EXTRACT_COST + RENDER_COST)
+            batch, waiting = waiting[:size], waiting[size:]
+            await asyncio.gather(*[self.read(u, 0) for u in batch])
+            await self.render(self.of_company)
 
     # -- pipeline -------------------------------------------------------
     async def run(self, deadline):
+        started = time.monotonic()
         # research is reserved first so searches and extracts can never starve it
         research_task = asyncio.ensure_future(self.research_run(deadline))
         await asyncio.sleep(0)
@@ -376,7 +403,7 @@ class Build:
             await asyncio.gather(*list(self.tasks.values()))
             await research_task
             await self.read_cited()
-            await self.finish()
+            await self.finish(started + UNNAMED_SECONDS)
         finally:
             for t in [research_task, *self.tasks.values()]:
                 if not t.done():
