@@ -1,44 +1,46 @@
-# Stage 2 review plan (reviewer-2)
+# Stage 3 review plan (reviewer-2)
 
-Written from `stage-1.md` and `stage-2.md` before reading any stage-2 code. The stage-1 code is frozen and was read for its export format.
-Scripts: `/Users/samir/Projects/dark-factory/checks/s2/`. The gate for one commit:
+Written from stage-1.md, stage-2.md and stage-3.md. I had not opened any stage-3 code or PLAN.md.
+Two things I had seen: the coordinator's list of likely mistakes, and the W1 work item for the
+implementer, which was pushed to me while I was reading the spec. Expected results come from my own
+model, not from either.
 
-    checks/s2/run_s2.sh <full-sha>          # clean worktree, own containers, independent lanes at once
-    python -m harness run --track dossier --repo <worktree> --stage 2 [--mode isolated] --out <dir>   # alone, one at a time
-    pytest stage-2/tests                    # the shipped tests
+Scripts: `checks/s3/`. Gate: `run_s3.sh <full-sha> [api|ops|ui|all]`, from a clean worktree, each lane with its own containers.
 
-## Oracle
-`oracle.py` implements Appendix A, page headers, page kind and the selection rule on its own, and never imports service code.
-Validation: 41/41 stage-1 edge cases, 125/125 comparisons with the sample key, 0 differences from the accepted stage-1 engine over 16,212 sentence/company pairs.
+## How expected results are made
 
-## Corpus
-The sample corpus has no page without a kind, no tie-break, and no browser-only page away from the company's own host. `corpus-rv/` (9 companies) adds:
-tie-breaks on offsets, code points, numbers and fractions of a second; missing, unlisted and invalid header values; browser-only text on own, news, filing and
-aggregator pages; hidden pages cited by research with supported, unsupported and stale claims; several sentences for one value; markup in page text; 41 pages for one company.
+- `model.py` replays builds and computes every answer from the corpus: fields, candidates, history, feed,
+  `as_of`, `/values`. It shares no code with the service. It agrees with the sample key's stage 3 answers (94 of 94).
+- `cases.py` holds 11 companies over 6 epochs with answers worked out by hand. The model agrees with them (104 of 104).
+- `gen3.py SEED` makes random small companies whose pages change, vanish, lose their facts or move their dates.
+  They are small enough that 80 units cover every page, so any difference is a defect.
 
 ## Checks
-| Area | Ledger | How | Blocks |
-|---|---|---|---|
-| Candidates equal the evidence: nothing invented, right kind, time and page | R1-R6, R15-R23 | oracle against API and mock log, both corpora | always |
-| Candidates complete | R15, R16 | same | where 80 units allow it; the 41-page company is a note |
-| Rank, selected, value, citations, status | R24-R31 | oracle on every body returned | always |
-| Spend equals log, at most 80, one bare-domain search | R7-R9, R13 | mock log, also under 429s, errors and delays | always |
-| 429: same fields as without; no repeat inside a second; four attempts | R10, R11 | throttle, permanent rate_limit, weather | always |
-| 10 s bound; slow providers still give a result | R12, R79 | baseline time; 3 s delays | always |
-| Refresh replaces, failed refresh keeps, old fields stay while building | R22, R82 | epoch 1, faults | always |
-| Stage-1 export into stage 2 | R32-R38 | real stage-1-final image | except the inherited gap B1 |
-| Stage-2 export: round trip, mid-build, broken candidates | R39-R41 | API | always |
-| HTML or JSON on the shared route | R42-R44 | Accept variants | always |
-| Every test id, attribute and presence rule | R45-R57, R59, R60 | browser against API bodies | always |
-| Lost answers before and after commit, same key and body, one build | R65, R66 | request interception | always |
-| Late reads, idle and while building; competing refresh; polling | R58, R62-R64, R67 | request interception | always |
-| Browser signed in across the stage-1 upgrade, lost request recovered | R68 | UI routed to stage 1, then stage 2 | always |
-| 375, 768 and 1280 px, contrast, labels, focus, no outside request | R69-R75, R83 | measured, plus reading the screenshots | layout, labels, focus, contrast |
-| Load, start with only PORT | R78, R81 | 50 in flight; bare container | always |
 
-## Verdicts
-One exact SHA each. A finding needs a spec clause and a reproduction. Three reject rounds per item, then BLOCKERS.md.
-Inherited gap B1 (stage-1 exports hold no losing values) is recorded, not a reason to reject.
-Live Nimble is untested: no key.
+| # | Area | What is compared |
+|---|---|---|
+| 1 | Two times | `true_from` from `Effective`, else the UTC date of `Published`, else null; invalid dates (2025-02-30, 2025-1-5, 2025-13-01). `learned_at` of a candidate is its first build; of a field, the build that selected it, also after A, B, A |
+| 2 | Executives | Always the seventh field; members in cfo, coo, cto order; rank, `selected`, status and citations per title; field `true_from` latest, or null if any is null; research still asks for six fields |
+| 3 | History | initial, change, correction; first value after an unknown start; disappearing value; same value with moved dates adds nothing; executives typed per title, including appearing, disappearing and undated members |
+| 4 | Feed | Same entries as history without `initial`; exact order; `from`, `to`; `seq` growing; `since` and `limit` edges, paging, bad values |
+| 5 | `as_of` | At, just before and just after every build; other offsets for the same instant; two builds at one instant; failed builds in between; `spent_units`; 422 and 404 cases; `+` sent raw and encoded |
+| 6 | `/values` | Every distinct date, the day before and after, at every `as_of`; later-earlier, equal, null and empty versions, three deep; a page no longer served keeps its last version; executives; 422 and 404 cases |
+| 7 | Concurrency | 20 refreshes at once, many companies at once, readers during builds: every read is a state between builds, each change once |
+| 8 | Round trip | Stage 3 export and import, then every answer is identical; the next build continues from it; export during a build |
+| 9 | Restart | `docker kill` then `docker start`: right after signup, login, create, refresh, clock, reset and import are answered; every answer is identical; a killed build leaves nothing stuck, half-written or doubled; `seq` keeps growing |
+| 10 | Upgrades | From the stage 1 image, the stage 2 image, and 1 to 2 to 3: `initial` entries, dates, `as_of`, `/values`, empty feed, executives unknown even when the kept page text names them, first build after import, replays, tokens |
+| 11 | Screens | Stage 2 browser checks still pass; executives visible on the dossier and evidence screens with none of the listed test ids; `/contested` ignores them |
+| 12 | Regression | All stage 2 lanes, `c2_cut.sh`, and load no worse than stage 2: 50 builds at once end in about 4 s with an instant provider; 25 s with 0.9 s calls (B2) |
+| 13 | Shipped | pytest `stage-3/tests`; harness host and isolated, one at a time |
 
-The kit's shared test helpers mention later stages. Nothing from them is used here or passed on.
+## Readings of the spec I rely on
+
+- The earlier value's `true_from`, for typing a change, is the one the field had just before the build, even if it moved without an entry.
+- A build still running is not counted in an `as_of` answer's `spent_units`; I do not fail either reading.
+- After an import the clock may read earlier than imported builds. The spec does not settle `as_of` there, so I note it and do not fail it.
+- A stop during a build: the spec promises nothing about that build, only that the service works. I require that the dossier reaches `ready` or `failed` and that a new refresh works.
+
+## Not grounds for rejection
+
+B1, B2, B3 (`BLOCKERS.md`). I confirmed B3 from stage-2/app.py: `h_export` writes only `fields` and `evidence`, and
+`run_build` replaces both on every ready build, so earlier stage 2 builds are not in the export.
