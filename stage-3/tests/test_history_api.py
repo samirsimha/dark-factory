@@ -17,6 +17,8 @@ def imported():
     fields["ceo"] = {"value": "Dana Ruiz", "status": "known", "citations": [cite]}
     token = login()
     state = call("GET", "/_test/export")[1]["state"]
+    for k in ("stage", "feed", "feed_seq"):
+        del state[k]     # the dossier below has an earlier stage's shape
     state["dossiers"] = [{"dossier_id": "d_1", "domain": "acme.test", "state": "ready",
                           "fields": fields, "researched_at": T, "spent_units": 33}]
     assert call("POST", "/_test/import", {"track": "dossier", "format_version": 1, "state": state})[0] == 204

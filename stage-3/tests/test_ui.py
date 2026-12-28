@@ -82,9 +82,16 @@ def field(*cands):
             "status": "known" if len({c["value"] for c in cands}) == 1 else "contested"}
 
 
+def as_older(export):
+    """An export without the stage 3 marks, to carry dossiers in an earlier stage's shape."""
+    for k in ("stage", "feed", "feed_seq"):
+        export["state"].pop(k, None)
+    return export
+
+
 def import_dossiers(*dossiers):
     """Replace the dossiers, keeping accounts and tokens. dossiers: (domain, fields)."""
-    state = m.http(BASE, "GET", "/_test/export")[1]
+    state = as_older(m.http(BASE, "GET", "/_test/export")[1])
     state["state"]["dossiers"] = [
         {"dossier_id": f"d_{i + 1}", "domain": d, "state": "ready", "fields": f,
          "researched_at": m.FIX["now"], "spent_units": 7} for i, (d, f) in enumerate(dossiers)]
@@ -316,6 +323,7 @@ def test_lost_refresh_response(page, token, commit):
 
 def as_stage1(export):
     """The stage 1 shape of an export: no candidates, no evidence."""
+    as_older(export)
     for d in export["state"]["dossiers"]:
         d.pop("evidence", None)
         d["fields"].pop("executives", None)
