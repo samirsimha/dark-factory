@@ -22,6 +22,7 @@
   | 50 | 24.7 s | 37 |
 
   With an instant provider, 50 builds at once end in 4.2 s.
+- Correction from reviewer-2, 2026-12-28: the 10-builds row was a single run. Over 14 runs each at 10 builds, at least one build passed 10 s in 4 runs of the stage 2 code and in 8 runs of stage 3 W1. That is too few to call W1 worse. The bound already breaks at about 10 builds at once. At 25 and 50, W1 is no worse than stage 2.
 - Cause: a build stops reading extra search results after 6 s, unless one of its calls took over 1.2 s, which it reads as a slow provider. Under load the service itself makes some calls that slow. The coordinator's W1b ask set that "any slow call" rule.
 - Tried: `574ad84` keeps the cutoff for every non-live provider. It holds 10 s up to 35 builds at once, but loses supported values at 3 s per call and after three 429s per call.
 - Why it stays open: W1 used its 3 rounds and W1b its one attempt. Complete values were preferred to the time bound under heavy load.

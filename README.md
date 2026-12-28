@@ -49,7 +49,7 @@ Stage 1's four items each needed one round of fixes. In stage 2, the evidence it
 ## Known gaps
 
 - **B1:** a stage 1 export holds only the winning value's citations. After an upgrade, a field whose sources disagreed looks settled until it is refreshed.
-- **B2:** a build should finish within 10 seconds when each provider call answers within one second. When 15 or more builds run at once and calls take about 0.9 seconds, some take longer.
+- **B2:** a build should finish within 10 seconds when each provider call answers within one second. When about 10 or more builds run at once and calls take about 0.9 seconds, some take longer.
 - **B3:** a stage 2 export holds only the last successful build, so upgrading to stage 3 loses the earlier ones.
 
 `BLOCKERS.md` has the evidence for each. Smaller gaps are listed in the stage plans.

@@ -38,82 +38,82 @@ Evidence is filled in from reviewer verdicts only.
 ### Two times per value (W1)
 | # | Requirement | Owner | Status | Evidence |
 |---|---|---|---|---|
-| R1 | A page's `true_from` is its valid `Effective: YYYY-MM-DD` header date | implementer | open |  |
-| R2 | No valid `Effective`: the UTC date of `published_at`; neither: null | implementer | open |  |
-| R3 | Every candidate carries `true_from` and `learned_at`; `retrieved_at` keeps its stage 2 meaning | implementer | open |  |
-| R4 | Candidate `learned_at`: time of the first build that gathered the same field, value, URL and provider | implementer | open |  |
-| R5 | Each field carries the selected value's `true_from` (the selected candidate's) and `learned_at`; both null when `unknown` | implementer | open |  |
-| R6 | Selected value's `learned_at`: time of the build that made it selected; a value that returns after another gets the later build's time | implementer | open |  |
-| R7 | In an `as_of` answer both describe the snapshot and use no later history | implementer | open |  |
-| R8 | The stage 2 selection rule is unchanged | implementer | open |  |
+| R1 | A page's `true_from` is its valid `Effective: YYYY-MM-DD` header date | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R2 | No valid `Effective`: the UTC date of `published_at`; neither: null | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R3 | Every candidate carries `true_from` and `learned_at`; `retrieved_at` keeps its stage 2 meaning | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R4 | Candidate `learned_at`: time of the first build that gathered the same field, value, URL and provider | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R5 | Each field carries the selected value's `true_from` (the selected candidate's) and `learned_at`; both null when `unknown` | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R6 | Selected value's `learned_at`: time of the build that made it selected; a value that returns after another gets the later build's time | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R7 | In an `as_of` answer both describe the snapshot and use no later history | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R8 | The stage 2 selection rule is unchanged | implementer | accepted | W1 ACCEPT @ 00e3a96 |
 
 ### Executives (W1)
 | # | Requirement | Owner | Status | Evidence |
 |---|---|---|---|---|
-| R9 | `fields` has `executives` seventh, after the six, in every response that lists fields | implementer | open |  |
-| R10 | The research query and schema still name the six fields only; a research claim is never an `executives` candidate | implementer | open |  |
-| R11 | Value: array of `{title, name}` in the order cfo, coo, cto, for titles with a selected person; none: null and `unknown` | implementer | open |  |
-| R12 | Statement phrases per title: the full title and its abbreviation; format, normalisation and the rest of Appendix A as for `ceo`, the title's phrases in place of the `ceo` ones | implementer | open |  |
-| R13 | A candidate carries `title` and `value` (the name) | implementer | open |  |
-| R14 | The selection rule runs per title; `selected` true on the top candidate of each title | implementer | open |  |
-| R15 | `candidates` by title order, then rank | implementer | open |  |
-| R16 | `citations`: per member in order, every candidate with that title and name, in rank order | implementer | open |  |
-| R17 | `status`: `contested` when some title has two or more names, `known` otherwise, `unknown` when null | implementer | open |  |
-| R18 | Candidate `learned_at` keyed by title, name, URL and provider | implementer | open |  |
-| R19 | Field `true_from`: latest of the members', null when any member's is null | implementer | open |  |
-| R20 | Pages that state only a title are gathered and rendered like pages that state one of the six | implementer | open |  |
+| R9 | `fields` has `executives` seventh, after the six, in every response that lists fields | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R10 | The research query and schema still name the six fields only; a research claim is never an `executives` candidate | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R11 | Value: array of `{title, name}` in the order cfo, coo, cto, for titles with a selected person; none: null and `unknown` | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R12 | Statement phrases per title: the full title and its abbreviation; format, normalisation and the rest of Appendix A as for `ceo`, the title's phrases in place of the `ceo` ones | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R13 | A candidate carries `title` and `value` (the name) | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R14 | The selection rule runs per title; `selected` true on the top candidate of each title | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R15 | `candidates` by title order, then rank | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R16 | `citations`: per member in order, every candidate with that title and name, in rank order | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R17 | `status`: `contested` when some title has two or more names, `known` otherwise, `unknown` when null | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R18 | Candidate `learned_at` keyed by title, name, URL and provider | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R19 | Field `true_from`: latest of the members', null when any member's is null | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R20 | Pages that state only a title are gathered and rendered like pages that state one of the six | implementer | accepted | W1 ACCEPT @ 00e3a96 |
 
 ### Changes and corrections (W1)
 | # | Requirement | Owner | Status | Evidence |
 |---|---|---|---|---|
-| R21 | One history entry and one feed entry per field whose selected value differs after a ready build | implementer | open |  |
-| R22 | `correction`: both values not null and the new `true_from` on or before the earlier; every other difference is `change`, including any null `true_from` | implementer | open |  |
-| R23 | First ready build of a dossier: `initial` in history, nothing in the feed | implementer | open |  |
-| R24 | A field `unknown` after the first ready build gets a `change` when a value first appears | implementer | open |  |
-| R25 | The same selected value adds nothing, even when candidates, citations or `true_from` differ | implementer | open |  |
-| R26 | A `failed` build adds nothing | implementer | open |  |
-| R27 | `executives` entries typed by title: `correction` only when every differing title has a member on both sides, both `true_from` not null, new on or before earlier | implementer | open |  |
-| R28 | Concurrent refreshes run one build and add each entry once | implementer | open |  |
+| R21 | One history entry and one feed entry per field whose selected value differs after a ready build | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R22 | `correction`: both values not null and the new `true_from` on or before the earlier; every other difference is `change`, including any null `true_from` | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R23 | First ready build of a dossier: `initial` in history, nothing in the feed | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R24 | A field `unknown` after the first ready build gets a `change` when a value first appears | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R25 | The same selected value adds nothing, even when candidates, citations or `true_from` differ | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R26 | A `failed` build adds nothing | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R27 | `executives` entries typed by title: `correction` only when every differing title has a member on both sides, both `true_from` not null, new on or before earlier | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R28 | Concurrent refreshes run one build and add each entry once | implementer | accepted | W1 ACCEPT @ 00e3a96 |
 
 ### `?as_of=` (W1)
 | # | Requirement | Owner | Status | Evidence |
 |---|---|---|---|---|
-| R29 | Fields, candidates and `researched_at` of the latest ready build at or before `as_of`; `state` is `ready` | implementer | open |  |
-| R30 | `spent_units`: total of the builds, failed ones too, at or before `as_of` | implementer | open |  |
-| R31 | Several ready builds at one instant: the last in build order, whatever the offsets | implementer | open |  |
-| R32 | No RFC 3339 timestamp with offset: 422 `validation_failed` | implementer | open |  |
-| R33 | No ready build at or before `as_of`, or no dossier: 404 `not_found` | implementer | open |  |
-| R34 | Without `as_of` the answer is unchanged apart from the new keys | implementer | open |  |
+| R29 | Fields, candidates and `researched_at` of the latest ready build at or before `as_of`; `state` is `ready` | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R30 | `spent_units`: total of the builds, failed ones too, at or before `as_of` | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R31 | Several ready builds at one instant: the last in build order, whatever the offsets | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R32 | No RFC 3339 timestamp with offset: 422 `validation_failed` | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R33 | No ready build at or before `as_of`, or no dossier: 404 `not_found` | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R34 | Without `as_of` the answer is unchanged apart from the new keys | implementer | accepted | W1 ACCEPT @ 00e3a96 |
 
 ### `/values` (W1)
 | # | Requirement | Owner | Status | Evidence |
 |---|---|---|---|---|
-| R35 | A version is one ready build's candidates and `true_from` for one URL; known versions are those of ready builds at or before `as_of`, in build order | implementer | open |  |
-| R36 | A later version replaces earlier ones of its URL whose `true_from` is on or after its own | implementer | open |  |
-| R37 | The latest earlier version not replaced stops holding on the later one's `true_from` | implementer | open |  |
-| R38 | A null `true_from` holds on no date and replaces every earlier version of its URL | implementer | open |  |
-| R39 | A version with no candidates replaces and ends earlier ones the same way | implementer | open |  |
-| R40 | Values chosen by the stage 2 rule from the candidates holding at `true_at`; `true_from` of the chosen one; citations of all candidates at `true_at` with that value | implementer | open |  |
-| R41 | `executives` chosen per title from the candidates at `true_at` | implementer | open |  |
-| R42 | No candidate: value null, `true_from` null, citations empty | implementer | open |  |
-| R43 | Body has `domain`, `true_at`, `as_of` and `fields`; `as_of` defaults to the service clock | implementer | open |  |
-| R44 | `true_at` missing or not a real `YYYY-MM-DD` date, or bad `as_of`: 422; no dossier or no ready build by `as_of`: 404 | implementer | open |  |
+| R35 | A version is one ready build's candidates and `true_from` for one URL; known versions are those of ready builds at or before `as_of`, in build order | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R36 | A later version replaces earlier ones of its URL whose `true_from` is on or after its own | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R37 | The latest earlier version not replaced stops holding on the later one's `true_from` | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R38 | A null `true_from` holds on no date and replaces every earlier version of its URL | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R39 | A version with no candidates replaces and ends earlier ones the same way | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R40 | Values chosen by the stage 2 rule from the candidates holding at `true_at`; `true_from` of the chosen one; citations of all candidates at `true_at` with that value | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R41 | `executives` chosen per title from the candidates at `true_at` | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R42 | No candidate: value null, `true_from` null, citations empty | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R43 | Body has `domain`, `true_at`, `as_of` and `fields`; `as_of` defaults to the service clock | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R44 | `true_at` missing or not a real `YYYY-MM-DD` date, or bad `as_of`: 422; no dossier or no ready build by `as_of`: 404 | implementer | accepted | W1 ACCEPT @ 00e3a96 |
 
 ### `/history` and `/changes` (W1)
 | # | Requirement | Owner | Status | Evidence |
 |---|---|---|---|---|
-| R45 | History holds all seven fields, each list oldest first; `[]` when none | implementer | open |  |
-| R46 | Entry: `type`, `value`, `true_from`, `learned_at`, `citations` of the value it records; null value: null `true_from`, no citations | implementer | open |  |
-| R47 | History of an unknown domain: 404 | implementer | open |  |
-| R48 | Feed holds every `change` and `correction` of every dossier, no `initial` | implementer | open |  |
-| R49 | `seq` positive, unique, growing; one build's entries in the order of the six fields, then `executives` | implementer | open |  |
-| R50 | Entry: `seq`, `domain`, `field`, `type`, `from`, `to`, the new value's `true_from`, `learned_at` of the build | implementer | open |  |
-| R51 | `since` integer 0 or more, default 0, exclusive; ascending `seq` | implementer | open |  |
-| R52 | `limit` 1 to 200, default 50; `has_more` when entries exist beyond the last one returned; bad values 422 | implementer | open |  |
-| R53 | Bearer token needed on all new routes, as on the others | implementer | open |  |
-| R54 | The new routes answer JSON whatever `Accept` says | implementer | open |  |
-| R55 | Reads during builds equal some one-at-a-time order | implementer | open |  |
-| R56 | Build budget, one bare-domain search, 429 handling and time rules of stages 1 and 2 still hold | implementer | open |  |
+| R45 | History holds all seven fields, each list oldest first; `[]` when none | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R46 | Entry: `type`, `value`, `true_from`, `learned_at`, `citations` of the value it records; null value: null `true_from`, no citations | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R47 | History of an unknown domain: 404 | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R48 | Feed holds every `change` and `correction` of every dossier, no `initial` | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R49 | `seq` positive, unique, growing; one build's entries in the order of the six fields, then `executives` | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R50 | Entry: `seq`, `domain`, `field`, `type`, `from`, `to`, the new value's `true_from`, `learned_at` of the build | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R51 | `since` integer 0 or more, default 0, exclusive; ascending `seq` | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R52 | `limit` 1 to 200, default 50; `has_more` when entries exist beyond the last one returned; bad values 422 | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R53 | Bearer token needed on all new routes, as on the others | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R54 | The new routes answer JSON whatever `Accept` says | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R55 | Reads during builds equal some one-at-a-time order | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R56 | Build budget, one bare-domain search, 429 handling and time rules of stages 1 and 2 still hold | implementer | accepted | W1 ACCEPT @ 00e3a96 |
 
 ### Upgrades (W2)
 | # | Requirement | Owner | Status | Evidence |
