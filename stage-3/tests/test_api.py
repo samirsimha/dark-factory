@@ -1,4 +1,4 @@
-"""API probes against a running service: BASE_URL=http://localhost:8000 pytest stage-2/tests"""
+"""API probes against a running service: BASE_URL=http://localhost:8000 pytest stage-3/tests"""
 import json
 import os
 import time
@@ -129,7 +129,7 @@ def test_build_lifecycle_and_get():
             break
         time.sleep(0.1)
     assert b["state"] == "ready" and b["researched_at"] == "2026-03-01T09:00:00+00:00"
-    assert b["spent_units"] >= 0 and len(b["fields"]) == 6
+    assert b["spent_units"] >= 0 and len(b["fields"]) == 7
     for f in b["fields"].values():
         assert (f["status"] != "unknown") == (f["value"] is not None) == bool(f["citations"])
         assert bool(f["candidates"]) == (f["value"] is not None)

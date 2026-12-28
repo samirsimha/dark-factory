@@ -135,7 +135,7 @@ def test_routes_test_ids_and_presence_rules(page, token):
     expect(tid("dossier-researched-at")).to_be_visible()
     order = page.locator("[data-testid^='field-'][data-status]").evaluate_all("n => n.map(e => e.dataset.testid)")
     assert order == ["field-" + f for f in NAMES]
-    for name, f in doc["fields"].items():
+    for name, f in ((n, doc["fields"][n]) for n in NAMES):   # executives takes no test id
         expect(tid("field-" + name)).to_have_attribute("data-status", f["status"])
         expect(tid("field-contested-" + name)).to_have_count(int(f["status"] == "contested"))
         if f["value"] is None:
@@ -148,7 +148,7 @@ def test_routes_test_ids_and_presence_rules(page, token):
             expect(cite).to_have_attribute("data-provider", c["provider"])
             expect(cite.locator("a")).to_have_attribute("href", c["url"])
     tid("dossier-evidence-link").click()
-    for name, f in doc["fields"].items():
+    for name, f in ((n, doc["fields"][n]) for n in NAMES):   # executives takes no test id
         expect(tid("evidence-" + name)).to_be_visible()
         expect(tid("evidence-empty-" + name)).to_have_count(int(not f["candidates"]))
         for n, c in enumerate(f["candidates"], 1):
@@ -318,6 +318,7 @@ def as_stage1(export):
     """The stage 1 shape of an export: no candidates, no evidence."""
     for d in export["state"]["dossiers"]:
         d.pop("evidence", None)
+        d["fields"].pop("executives", None)
         for f in d["fields"].values():
             f.pop("candidates", None)
             f["status"] = "unknown" if f["value"] is None else "known"

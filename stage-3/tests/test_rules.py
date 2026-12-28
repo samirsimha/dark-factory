@@ -51,7 +51,8 @@ def test_equal_instants_fall_through_to_url():
 
 
 def test_status_and_citations():
-    assert rules.field_result([]) == {"value": None, "status": "unknown", "citations": [], "candidates": []}
+    assert rules.field_result([]) == {"value": None, "status": "unknown", "true_from": None,
+                                       "learned_at": None, "citations": [], "candidates": []}
     known = rules.field_result([c(), c(url="https://a.test/2", value=" A ")])
     assert known["status"] == "known" and len(known["citations"]) == 2
     many = [c(url=f"https://a.test/{i:02d}") for i in range(14)] + [c("B", kind="news")]

@@ -47,10 +47,6 @@ def is_live():
     return not base or urlparse(base).hostname == "sdk.nimbleway.com"
 
 
-def unknown_field():
-    return {"value": None, "status": "unknown", "citations": [], "candidates": []}
-
-
 # ---------------------------------------------------------------- error classes
 
 def _chain(exc):
@@ -275,7 +271,8 @@ class Build:
                 f"{d} founded established incorporated year",
                 f"{d} employs employees staff headcount",
                 f"{d} raised funding investment",
-                f"{d} legal name registered company"]
+                f"{d} legal name registered company",
+                f"{d} CFO COO CTO chief financial operating technology officer"]
 
     def next_queries(self, fresh, used):
         """Queries built from the titles and sites of the pages the last round found."""
@@ -412,7 +409,8 @@ class Build:
 
     # -- rendering ------------------------------------------------------
     def states_something(self, page):
-        return bool(support.page_evidence(page["text"], self.domain))
+        return bool(support.page_evidence(page["text"], self.domain)
+                    or support.title_evidence(page["text"], self.domain))
 
     def mentions(self, page):
         """Whether the page's text names the company at all."""
@@ -475,7 +473,12 @@ class Build:
     def result(self):
         pages = list(self.pages.values())
         found = rules.candidates_from_pages(pages, self.domain, self.clock_time)
-        return {"fields": {f: rules.field_result(found[f]) for f in FIELD_NAMES},
+        fields = {f: rules.field_result(found[f]) for f in FIELD_NAMES}
+        fields["executives"] = rules.executives_result(found["executives"])
+        # a version of every page served, whether or not it states anything
+        versions = [{"url": p["url"], "true_from": rules.true_from(
+            p["text"], rules.page_meta(p["text"], p["url"], self.domain)[1])} for p in pages]
+        return {"fields": fields, "versions": versions,
                 "evidence": {"pages": pages, "claims": self.claims},
                 "spent_units": self.led.spent, "any_call_succeeded": self.any_ok}
 

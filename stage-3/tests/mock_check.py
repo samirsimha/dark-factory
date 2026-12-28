@@ -1,6 +1,6 @@
 """Acceptance check against the mock web (not a pytest module).
 usage: BASE_URL=... MOCK_URL=... MOCK_TOKEN=local-admin \
-       python stage-2/tests/mock_check.py <corpus_dir> [plain|weather|ratelimit|delay] [epoch ...]
+       python stage-3/tests/mock_check.py <corpus_dir> [plain|weather|ratelimit|delay] [epoch ...]
 The expected candidates are computed here: every searchable or research-cited page of the
 company, its browser text, run through support.py. key.json is not read."""
 import json
@@ -47,6 +47,7 @@ def expected(corpus, domain, epoch):
         if epoch in p["epochs"] and (p.get("searchable", True) or p["url"] in cited):
             text = "Kind: x\n\n" + p["text"]
             want |= {(f, v, p["url"]) for f, v, _ in support.page_evidence(text, domain)}
+            want |= {("executives", n, p["url"]) for _, n, _ in support.title_evidence(text, domain)}
     return want
 
 

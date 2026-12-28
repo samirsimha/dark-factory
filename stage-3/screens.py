@@ -28,7 +28,11 @@ def ui_file(name):
 
 
 def is_screen(path):
-    return path in _SCREENS or (path.startswith("/dossiers/") and len(path) > 10)
+    if path in _SCREENS:
+        return True
+    # a dossier's history and values are API only: JSON whatever Accept says
+    return (path.startswith("/dossiers/") and len(path) > 10
+            and path[10:].partition("/")[2] not in ("history", "values"))
 
 
 def answer(request):

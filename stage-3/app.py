@@ -1,5 +1,6 @@
 """Dossier service: HTTP API, in-memory store, background builds."""
 import asyncio
+import bisect
 import hashlib
 import hmac
 import json
@@ -8,12 +9,14 @@ import re
 import secrets
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from urllib.parse import unquote
 
 from aiohttp import web
 
 import research as research_mod
 import rules
 import screens
+import timeline
 
 FIELD_NAMES = research_mod.FIELD_NAMES
 MISSING = object()
@@ -151,6 +154,8 @@ class Store:
         self.dossiers = {}           # domain -> dossier dict
         self.idem = {}               # (user,method,path,key) -> record
         self.dossier_seq = 0
+        self.feed = []               # change and correction entries, seq ascending
+        self.feed_seq = 0
         self.generation = 0
         self.tasks = set()
 
@@ -169,7 +174,11 @@ def no_evidence():
 
 
 def blank_fields():
-    return {n: research_mod.unknown_field() for n in FIELD_NAMES}
+    return {n: rules.unknown_field() for n in rules.ALL_FIELDS}
+
+
+def blank_history():
+    return {n: [] for n in rules.ALL_FIELDS}
 
 
 def reset_state(clock, users):
@@ -185,6 +194,8 @@ def reset_state(clock, users):
     S.dossiers = {}
     S.idem = {}
     S.dossier_seq = 0
+    S.feed = []
+    S.feed_seq = 0
 
 
 # ---------------------------------------------------------------- builds
@@ -215,17 +226,33 @@ async def run_build(gen, dossier, build_time):
         result = None
     if gen != S.generation or S.dossiers.get(dossier["domain"]) is not dossier:
         return
-    dossier["building"] = False
-    if result is None:
+    finish_build(dossier, result, build_time)
+
+
+def finish_build(dossier, result, build_time):
+    """Record a completed build. No await: the build, its history, its feed entries and
+    their seq all appear together."""
+    units = dossier["spent_units"] - dossier["pre_spent"]
+    if result is None or not result.get("any_call_succeeded"):
+        dossier["builds"].append({"time": build_time, "outcome": "failed", "units": units})
+        dossier["building"] = False
         dossier["state"] = dossier["last_state"] = "failed"
         return
-    if result.get("any_call_succeeded"):
-        dossier["fields"] = result["fields"]
-        dossier["evidence"] = result["evidence"]
-        dossier["researched_at"] = build_time
-        dossier["state"] = dossier["last_state"] = "ready"
-    else:
-        dossier["state"] = dossier["last_state"] = "failed"
+    fields, changes = timeline.complete(dossier["builds"], dossier["fields"],
+                                        result["fields"], build_time)
+    dossier["builds"].append({
+        "time": build_time, "outcome": "ready", "units": units, "fields": fields,
+        "versions": result["versions"], **result["evidence"]})
+    for name, entry, feed in changes:
+        dossier["history"][name].append(entry)
+        if feed:
+            S.feed_seq += 1
+            S.feed.append({"seq": S.feed_seq, "domain": dossier["domain"], **feed})
+    dossier["fields"] = fields
+    dossier["evidence"] = result["evidence"]
+    dossier["researched_at"] = build_time
+    dossier["building"] = False
+    dossier["state"] = dossier["last_state"] = "ready"
 
 
 # ---------------------------------------------------------------- auth
@@ -344,7 +371,7 @@ async def h_create_dossier(request, raw):
         d = {"dossier_id": f"d_{S.dossier_seq}", "domain": domain, "state": "building",
              "last_state": None, "fields": blank_fields(), "researched_at": None,
              "spent_units": 0, "pre_spent": 0, "building": False,
-             "evidence": no_evidence()}
+             "evidence": no_evidence(), "builds": [], "history": blank_history()}
         S.dossiers[domain] = d
         start_build(d)
         status = 202
@@ -375,17 +402,89 @@ async def h_refresh(request, domain_raw):
     return jresp(202, resp)
 
 
-def h_get_dossier(request, domain_raw):
+def raw_params(request):
+    """The query with only percent escapes decoded: a `+` in a timestamp's offset is a
+    plus, not a space."""
+    out = {}
+    for part in request.rel_url.raw_query_string.split("&"):
+        name, _, value = part.partition("=")
+        out.setdefault(unquote(name), unquote(value))
+    return out
+
+
+def as_of_param(value):
+    when = rules.parse_rfc3339(value)
+    if when is None:
+        raise ApiError(422, "validation_failed", "as_of must be an RFC 3339 timestamp with an offset")
+    return when
+
+
+def find_dossier(request, domain_raw):
+    """The dossier a read names: authentication first, then the domain."""
     authenticate(request)
     domain = normalise_domain(domain_raw)
-    d = S.dossiers.get(domain)
+    return domain, S.dossiers.get(domain)
+
+
+def _no_dossier():
+    return ApiError(404, "not_found", "no such dossier")
+
+
+def h_get_dossier(request, domain_raw):
+    domain, d = find_dossier(request, domain_raw)
+    params = raw_params(request)
+    when = as_of_param(params["as_of"]) if "as_of" in params else None
     if d is None:
-        raise ApiError(404, "not_found", "no such dossier")
+        raise _no_dossier()
+    if when is not None:
+        build = timeline.snapshot(d["builds"], when)
+        if build is None:
+            raise ApiError(404, "not_found", "no dossier at that time")
+        return jresp(200, {
+            "dossier_id": d["dossier_id"], "domain": domain, "state": "ready",
+            "researched_at": build["time"],
+            "spent_units": d.get("earlier_units", 0) + timeline.spent_at(d["builds"], when),
+            "fields": build["fields"],
+        })
     return jresp(200, {
         "dossier_id": d["dossier_id"], "domain": d["domain"], "state": d["state"],
         "researched_at": d["researched_at"], "spent_units": d["spent_units"],
         "fields": d["fields"],
     })
+
+
+def h_values(request, domain_raw):
+    domain, d = find_dossier(request, domain_raw)
+    params = raw_params(request)
+    true_at = params.get("true_at")
+    if rules.parse_date(true_at) is None:
+        raise ApiError(422, "validation_failed", "true_at must be a YYYY-MM-DD date")
+    as_of = params.get("as_of", S.now_iso())
+    when = as_of_param(as_of)
+    if d is None:
+        raise _no_dossier()
+    builds = timeline.ready_at(d["builds"], when)
+    if not builds:
+        raise ApiError(404, "not_found", "no dossier at that time")
+    return jresp(200, {"domain": domain, "true_at": true_at, "as_of": as_of,
+                       "fields": timeline.values_at(builds, true_at)})
+
+
+def h_history(request, domain_raw):
+    domain, d = find_dossier(request, domain_raw)
+    if d is None:
+        raise _no_dossier()
+    return jresp(200, {"domain": domain, "fields": d["history"]})
+
+
+def h_changes(request):
+    authenticate(request)
+    q = request.rel_url.query
+    since = int_param(q, "since", 0, 0)
+    limit = int_param(q, "limit", 50, 1, 200)
+    start = bisect.bisect_right(S.feed, since, key=lambda e: e["seq"])
+    return jresp(200, {"changes": S.feed[start:start + limit],
+                       "has_more": start + limit < len(S.feed)})
 
 
 _DIGITS = re.compile(r"[0-9]+")
@@ -530,12 +629,20 @@ def _import_candidate(field, c):
     _check(_strings(c, ("url", "excerpt", "provider", "retrieved_at")), "candidate")
     _check(c["provider"] in rules.PROVIDERS, "candidate provider")
     _check(_value_ok(field, c.get("value")), "candidate value")
+    _check(c.get("true_from") is None or rules.parse_date(c["true_from"]), "candidate true_from")
+    _check(c.get("learned_at") is None or rules.parse_rfc3339(c["learned_at"]), "candidate learned_at")
     _check("kind" in c and (c["kind"] is None or c["kind"] in rules.KINDS), "candidate kind")
     _check("published_at" in c and (c["published_at"] is None
            or rules.parse_rfc3339(c["published_at"]) is not None), "candidate published_at")
     _check(isinstance(c.get("selected"), bool), "candidate selected")
-    return {k: c[k] for k in ("value", "url", "excerpt", "provider", "kind",
+    out = {k: c[k] for k in ("value", "url", "excerpt", "provider", "kind",
                               "published_at", "retrieved_at")}
+    out["true_from"] = c.get("true_from")
+    out["learned_at"] = c.get("learned_at") or c["retrieved_at"]
+    if field == "executives":
+        _check(c.get("title") in rules.TITLES, "candidate title")
+        out = {"title": c["title"], **out}
+    return out
 
 
 def _from_citations(field, fv, researched_at):
@@ -552,13 +659,15 @@ def _from_citations(field, fv, researched_at):
         out.setdefault(c["url"], {
             "value": fv["value"], "url": c["url"], "excerpt": c["excerpt"],
             "provider": c["provider"], "kind": None, "published_at": None,
-            "retrieved_at": researched_at})
+            "retrieved_at": researched_at, "true_from": None, "learned_at": researched_at})
     return list(out.values())
 
 
 def _import_fields(f, researched_at):
-    """Fields of either stage's export, with value, status and citations derived again."""
-    _check(isinstance(f, dict) and set(f) == set(FIELD_NAMES), "fields")
+    """Fields of an export, with value, status and citations derived again."""
+    _check(isinstance(f, dict) and set(FIELD_NAMES) <= set(f) <= set(rules.ALL_FIELDS), "fields")
+    executives = f.get("executives")
+    f = {name: f[name] for name in FIELD_NAMES}
     for fv in f.values():
         _check(isinstance(fv, dict) and isinstance(fv.get("citations"), list)
                and "value" in fv, "field")
@@ -576,7 +685,30 @@ def _import_fields(f, researched_at):
         else:
             cands = _from_citations(name, fv, researched_at)
         out[name] = rules.field_result(cands)
+    cands = []
+    if executives is not None:
+        _check(isinstance(executives, dict) and isinstance(executives.get("candidates"), list),
+               "executives")
+        cands = [_import_candidate("executives", c) for c in executives["candidates"]]
+    out["executives"] = rules.executives_result(cands)
+    for name, field in out.items():
+        if field["value"] is not None:
+            field["learned_at"] = researched_at
     return out
+
+
+def _import_timeline(fields, evidence, researched_at, spent):
+    """A dossier's builds and history from imported fields: one ready build."""
+    history = blank_history()
+    if researched_at is None:
+        return {"builds": [], "history": history, "earlier_units": spent}
+    versions = {c["url"]: c["true_from"] for f in fields.values() for c in f["candidates"]}
+    for name, field in fields.items():
+        if field["value"] is not None:
+            history[name].append(timeline.entry("initial", field, researched_at))
+    build = {"time": researched_at, "outcome": "ready", "units": spent, "fields": fields,
+             "versions": [{"url": u, "true_from": t} for u, t in versions.items()], **evidence}
+    return {"builds": [build], "history": history, "earlier_units": 0}
 
 
 def _import_evidence(ev):
@@ -619,7 +751,7 @@ def parse_import(obj):
         for k in ("dossier_id", "domain"):
             _check(isinstance(d.get(k), str))
         _check(d.get("state") in ("ready", "failed"))
-        _check(d.get("researched_at") is None or isinstance(d["researched_at"], str))
+        _check(d.get("researched_at") is None or rules.parse_rfc3339(d["researched_at"]) is not None)
         _check(_is_int(d.get("spent_units")) and d["spent_units"] >= 0)
         fields = _import_fields(d.get("fields"), d["researched_at"])
         evidence = _import_evidence(d.get("evidence"))
@@ -629,7 +761,8 @@ def parse_import(obj):
             "dossier_id": d["dossier_id"], "domain": d["domain"], "state": d["state"],
             "last_state": d["state"], "fields": fields, "evidence": evidence,
             "researched_at": d["researched_at"],
-            "spent_units": d["spent_units"], "pre_spent": d["spent_units"], "building": False}
+            "spent_units": d["spent_units"], "pre_spent": d["spent_units"], "building": False,
+            **_import_timeline(fields, evidence, d["researched_at"], d["spent_units"])}
     idem = {}
     for r in st["idempotency"]:
         _check(isinstance(r, dict))
@@ -658,6 +791,7 @@ async def h_import(request, raw):
     S.users, S.emails, S.tokens = users, emails, tokens
     S.dossiers, S.idem = dossiers, idem
     S.dossier_seq = seq
+    S.feed, S.feed_seq = [], 0
     return web.Response(status=204)
 
 
@@ -696,8 +830,16 @@ async def dispatch(request):
     elif method == "GET":
         if path == "/dossiers":
             return h_list_dossiers(request)
+        if path == "/changes":
+            return h_changes(request)
         if path.startswith("/dossiers/") and len(path) > 10:
-            return h_get_dossier(request, path[len("/dossiers/"):])
+            rest = path[len("/dossiers/"):]
+            domain, _, leaf = rest.partition("/")
+            if leaf == "values":
+                return h_values(request, domain)
+            if leaf == "history":
+                return h_history(request, domain)
+            return h_get_dossier(request, rest)
     raise ApiError(404, "not_found", "no such route")
 
 

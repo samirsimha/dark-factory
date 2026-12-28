@@ -22,6 +22,12 @@ STATEMENT_PHRASES = {
     "headcount_range": ["employs", "employees", "staff", "people", "headcount", "workforce"],
     "funding_total": ["raised", "funding", "invested", "investment"],
 }
+# stage 3 executives, in the order they are listed
+TITLE_PHRASES = {
+    "cfo": ["chief financial officer", "CFO"],
+    "coo": ["chief operating officer", "COO"],
+    "cto": ["chief technology officer", "CTO"],
+}
 NEGATING_PHRASES = ["in talks to", "plans to", "planning to", "wants to", "expects to",
                     "hopes to", "aims to", "seeking", "could", "would", "might", "reportedly",
                     "rumoured", "former", "formerly", "will become", "not"]
@@ -259,9 +265,10 @@ def _city_values(s):
     return vals
 
 
-def _ceo_values(s, domain):
+def _person_values(s, domain, phrases):
+    """Person names (A.4) in a sentence, the company's name and `phrases` taken out."""
     removed = [m.span() for m in _name_matches(s, domain)]
-    for p in STATEMENT_PHRASES["ceo"]:
+    for p in phrases:
         removed += [m.span() for m in _pre(p).finditer(s)]
     toks = [(m.start(), m.end(), m.group()) for m in _WORD.finditer(s)
             if not any(a <= m.start() and m.end() <= b for a, b in removed)]
@@ -289,7 +296,7 @@ def _field_values(field, s, domain):
     if field == "hq_city":
         return _city_values(s)
     if field == "ceo":
-        return _ceo_values(s, domain)
+        return _person_values(s, domain, STATEMENT_PHRASES["ceo"])
     amounts = _amounts(s)
     if field == "funding_total":
         return [v for _, _, v in amounts if v is not None]
@@ -324,6 +331,23 @@ def supported_values(sentence, domain):
     return out
 
 
+def title_values(sentence, domain):
+    """[(title, name)] for the executive titles of stage 3, by the rules for `ceo`."""
+    s = collapse(sentence).strip()
+    if len(split_sentences(s)) != 1:
+        return []
+    if not _names_company(s, domain) or _has_any(s, NEGATING_PHRASES):
+        return []
+    out = []
+    for title, phrases in TITLE_PHRASES.items():
+        if not _has_any(s, phrases):
+            continue
+        vals = _person_values(s, domain, phrases)
+        if vals and all(v == vals[0] for v in vals):
+            out.append((title, vals[0]))
+    return out
+
+
 def supports(excerpt, field, value, domain):
     if isinstance(value, bool):
         return False
@@ -333,14 +357,23 @@ def supports(excerpt, field, value, domain):
     return False
 
 
+def title_evidence(text, domain, max_len=500):
+    """Every (title, name, excerpt) a sentence of the page's prose supports."""
+    return _evidence(text, domain, max_len, title_values)
+
+
 def page_evidence(text, domain, max_len=500):
     """Every (field, value, excerpt) a sentence of the page's prose supports."""
+    return _evidence(text, domain, max_len, supported_values)
+
+
+def _evidence(text, domain, max_len, values):
     _, prose = parse_page(text)
     out = []
     for sent in split_sentences(prose):
         ex = collapse(sent).strip()
         if not (1 <= len(ex) <= max_len):
             continue
-        for f, v in supported_values(ex, domain):
+        for f, v in values(ex, domain):
             out.append((f, v, ex))
     return out
