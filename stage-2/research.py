@@ -152,6 +152,8 @@ class Build:
         self.claims = []       # [{"field", "value", "url", "excerpt"}]
         self.tasks = {}        # url -> the task reading it
         self.results = {}      # url -> (search result title, hit count, best rank)
+        self.unnamed = []      # found URLs whose result text does not name the company
+        self.tried_render = set()
         self.skipped = set()   # URLs not read because of the units kept back
         self.sem = asyncio.Semaphore(EXTRACT_CONCURRENCY)
         self.searches = 0
@@ -233,18 +235,20 @@ class Build:
         return out
 
     def take(self, results):
-        """Record search results; start reading new pages at once. Returns the new URLs."""
+        """Record search results. New pages that name the company are read at once; the
+        others wait, since a result's snippet may stop before the page names it. Returns
+        the new URLs that name it."""
         fresh = []
         for rank, r in enumerate(results):
             u = r.url
-            if not u or not u.lower().startswith(("http://", "https://")):
+            if not u or not u.lower().startswith(("http://", "https://")) or u in self.results:
                 continue
+            self.results[u] = (r.title or "", 1, rank)
             hay = f"{u} {r.title} {r.description}".lower()
-            if u not in self.results:
-                if not (self.own(u) or self.domain in hay or self.name.lower() in hay):
-                    continue
-                self.results[u] = (r.title or "", 1, rank)
+            if self.own(u) or self.domain in hay or self.name.lower() in hay:
                 fresh.append(u)
+            else:
+                self.unnamed.append(u)
         for u in sorted(fresh, key=lambda u: (not self.own(u), self.results[u][2])):
             self.read(u, CITED_RESERVE)
         return fresh
@@ -283,13 +287,7 @@ class Build:
 
     async def _read(self, url, keep):
         async with self.sem:
-            if self.own(url):
-                await self.extract(url, True, keep)
-            else:
-                await self.extract(url, False, keep)
-                page = self.pages.get(url)
-                if page and looks_scripted(page["text"]):
-                    await self.extract(url, True, keep)
+            await self.extract(url, self.own(url), keep)
 
     async def extract(self, url, render, keep):
         options = {"provider_options": {"render": True}} if render else {}
@@ -339,22 +337,33 @@ class Build:
         for group in (urls, sorted(self.skipped, key=lambda u: (not self.own(u), u))):
             again = [u for u in group if u in self.skipped]
             self.skipped.difference_update(again)
-            await asyncio.gather(*[self.extract(u, self.own(u) or (
-                u in self.pages and looks_scripted(self.pages[u]["text"])), 0) for u in again])
-            for u in again:  # a raw page just read may still need rendering
-                page = self.pages.get(u)
-                if page and not page["rendered"] and looks_scripted(page["text"]):
-                    await self.extract(u, True, 0)
+            await asyncio.gather(*[self.extract(u, self.own(u), 0) for u in again])
 
-    async def use_leftover(self):
-        """Render raw pages while units last, highest authority first."""
+    # -- rendering ------------------------------------------------------
+    def states_something(self, page):
+        return bool(support.page_evidence(page["text"], self.domain))
+
+    async def render(self, wanted):
+        """Render the raw pages `wanted` accepts while units last: script-marked pages
+        first, then by authority."""
         def key(page):
             kind, published = rules.page_meta(page["text"], page["url"], self.domain)
-            return rules.rank_key({"value": "", "url": page["url"], "provider": "nimble",
-                                   "kind": kind, "published_at": published})
-        raw = sorted((p for p in self.pages.values() if not p["rendered"]), key=key)
-        n = max(0, (BUDGET - self.led.total()) // RENDER_COST)
-        await asyncio.gather(*[self.extract(p["url"], True, 0) for p in raw[:n]])
+            return (not looks_scripted(page["text"]), rules.rank_key(
+                {"value": "", "url": page["url"], "provider": "nimble",
+                 "kind": kind, "published_at": published}))
+        raw = sorted((p for p in self.pages.values()
+                      if not p["rendered"] and p["url"] not in self.tried_render and wanted(p)), key=key)
+        chosen = raw[:max(0, (BUDGET - self.led.total()) // RENDER_COST)]
+        self.tried_render.update(p["url"] for p in chosen)
+        await asyncio.gather(*[self.extract(p["url"], True, 0) for p in chosen])
+
+    async def finish(self):
+        """Spend what is left. A page that states a value must be checked in a browser
+        before one that states nothing; pages not yet seen to name the company come between."""
+        await self.render(self.states_something)
+        await asyncio.gather(*[self.read(u, 0) for u in self.unnamed])
+        await self.render(lambda p: self.states_something(p) or looks_scripted(p["text"]))
+        await self.render(lambda p: True)
 
     # -- pipeline -------------------------------------------------------
     async def run(self, deadline):
@@ -366,7 +375,7 @@ class Build:
             await asyncio.gather(*list(self.tasks.values()))
             await research_task
             await self.read_cited()
-            await self.use_leftover()
+            await self.finish()
         finally:
             for t in [research_task, *self.tasks.values()]:
                 if not t.done():

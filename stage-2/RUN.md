@@ -10,4 +10,7 @@ Optional provider variables: `NIMBLE_API_KEY`, `NIMBLE_BASE_URL`, `TAVILY_API_KE
 
 Check: `curl localhost:8000/health` -> `{"status":"ok"}`.
 
-Tests (against a running container): `BASE_URL=http://localhost:8000 python -m pytest stage-2/tests`.
+Tests need a running container and the mock web (`challenges/dossier/web` in the kit; its
+README starts both on one network, admin token `local-admin`). Builds cannot finish without it.
+
+`BASE_URL=http://localhost:8000 MOCK_URL=http://localhost:8080 python -m pytest stage-2/tests`

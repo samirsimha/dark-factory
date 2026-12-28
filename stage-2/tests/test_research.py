@@ -135,3 +135,39 @@ def test_unexpected_search_errors_never_raise():
             raise RuntimeError("x")
     out, _ = run(Boom())
     assert set(out["fields"]) == set(research.FIELD_NAMES)
+
+
+class Listed(Fake):
+    """A search that returns exactly the given pages: {url: (title, raw text, shown text)}."""
+
+    def __init__(self, pages):
+        super().__init__()
+        self.pages = pages
+
+    async def search(self, query, **kw):
+        self.calls.append(("search", query))
+        return NS(results=[NS(url=u, title=p[0], description="") for u, p in self.pages.items()])
+
+    async def extract(self, urls, **kw):
+        render = bool(kw.get("provider_options", {}).get("render"))
+        self.calls.append(("render" if render else "extract", urls[0]))
+        page = self.pages.get(urls[0])
+        return NS(documents=[NS(url=urls[0], content=page[2 if render else 1])] if page else [])
+
+
+def test_a_page_whose_result_does_not_name_the_company_is_still_read():
+    body = "Kind: news\n\nThe fair ran all week. Acme Robotics is headquartered in Lisbon."
+    out, _ = run(Listed({"https://dailynews.test/fair": ("Fair report", body, body)}))
+    assert out["fields"]["hq_city"]["value"] == "Lisbon"
+
+
+def test_pages_that_state_a_value_are_rendered_before_silent_ones():
+    silent = "Kind: news\n\nAcme Robotics appears in our roundup."
+    pages = {f"https://news{i:02d}.test/a": ("Acme Robotics", silent, silent) for i in range(20)}
+    pages["https://zz-index.test/a"] = ("Acme Robotics",
+                                        "Kind: aggregator\n\nAcme Robotics was founded in 1990.",
+                                        "Kind: aggregator\n\nAcme Robotics was founded in 2010.")
+    r = Listed(pages)
+    out, _ = run(r)
+    assert [c["value"] for c in out["fields"]["founded_year"]["candidates"]] == [2010]
+    assert out["spent_units"] == cost(r.calls) <= 80
