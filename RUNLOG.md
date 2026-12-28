@@ -21,3 +21,5 @@ time | stage | item | event | note
 2026-11-14T21:26-08:00 | 1 | - | STAGE 1 PASS @ 5ff7b1b | harness host 122 passed + isolated 122 passed, both 'claimed stage: 1'; w4_audit 17/17, probes 19/19, w3_check 0 FAIL, pytest 111 x3
 2026-11-14T21:27-08:00 | 1 | W4 | accepted | reviewer STAGE 1 PASS @ 5ff7b1b: host + isolated 'claimed stage: 1' (122 passed); audit gap scrypt-under-load fixed @ fd26200
 2026-11-14T21:28-08:00 | 1 | - | final | tagged stage-1-final; stage-1 copied to stage-2 (stage-2 spec not opened, per task scope)
+2026-12-27T22:52-08:00 | 2 | - | started | coordinator-2 took over from coordinator (offline). Spec path in the dispatch was a placeholder; specs found in the kickoff kit. Docker Desktop was off; started
+2026-12-27T22:52-08:00 | 2 | - | planned | stage-2/PLAN.md: 84 requirements, W1 evidence and candidates, W2 screens, W3 audit; BLOCKERS.md B1 opened
