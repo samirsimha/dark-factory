@@ -29,7 +29,7 @@ Scripts: `checks/s3/`. Gate: `run_s3.sh <full-sha> [api|ops|ui|all]`, from a cle
 | 8 | Round trip | Stage 3 export and import, then every answer is identical; the next build continues from it; export during a build |
 | 9 | Restart | `docker kill` then `docker start`: right after signup, login, create, refresh, clock, reset and import are answered; every answer is identical; a killed build leaves nothing stuck, half-written or doubled; `seq` keeps growing |
 | 10 | Upgrades | From the stage 1 image, the stage 2 image, and 1 to 2 to 3: `initial` entries, dates, `as_of`, `/values`, empty feed, executives unknown even when the kept page text names them, first build after import, replays, tokens |
-| 11 | Screens | Stage 2 browser checks still pass; executives visible on the dossier and evidence screens with none of the listed test ids; `/contested` ignores them |
+| 11 | Screens | Stage 2 browser checks still pass; wherever a screen shows executives it uses none of the listed test ids (the spec requires no screen to show them; W3 puts them on the dossier screen); `/contested` ignores them |
 | 12 | Regression | All stage 2 lanes, `c2_cut.sh`, and load no worse than stage 2: 50 builds at once end in about 4 s with an instant provider; 25 s with 0.9 s calls (B2) |
 | 13 | Shipped | pytest `stage-3/tests`; harness host and isolated, one at a time |
 
