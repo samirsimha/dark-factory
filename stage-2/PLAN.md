@@ -34,63 +34,63 @@ Evidence is filled in from reviewer verdicts only.
 ### Page kind, time and text (W1)
 | # | Requirement | Owner | Status | Evidence |
 |---|---|---|---|---|
-| R1 | `Kind:` own, filing, news, aggregator sets the page kind | implementer | open | |
-| R2 | No or unlisted `Kind`: `own` when the URL host, normalised, is the company domain; else `aggregator` | implementer | open | |
-| R3 | `Published:` sets the publication time; absent or not RFC 3339 means none | implementer | open | |
-| R4 | Page text is what a browser shows after load, with no clicks; evidence is read from that text | implementer | open | |
-| R5 | A citation's excerpt appears in the page's browser text | implementer | open | |
-| R6 | `provider` is the provider that served the text the excerpt was copied from | implementer | open | |
+| R1 | `Kind:` own, filing, news, aggregator sets the page kind | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R2 | No or unlisted `Kind`: `own` when the URL host, normalised, is the company domain; else `aggregator` | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R3 | `Published:` sets the publication time; absent or not RFC 3339 means none | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R4 | Page text is what a browser shows after load, with no clicks; evidence is read from that text | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R5 | A citation's excerpt appears in the page's browser text | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R6 | `provider` is the provider that served the text the excerpt was copied from | implementer | accepted | STAGE 2 PASS @ 8829242 |
 
 ### Web access, cost and rate limits (W1)
 | # | Requirement | Owner | Status | Evidence |
 |---|---|---|---|---|
-| R7 | Rendered extract uses `provider_options={"render": True}` and costs 3 per URL, page or not | implementer | open | |
-| R8 | A build never exceeds 80 units; `spent_units` equals the real cost | implementer | open | |
-| R9 | A 429 costs nothing | implementer | open | |
-| R10 | The same call is not repeated within 1 s of its 429 | implementer | open | |
-| R11 | Up to three 429s in a row are survived: a fourth attempt is made for every call type | implementer | open | |
+| R7 | Rendered extract uses `provider_options={"render": True}` and costs 3 per URL, page or not | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R8 | A build never exceeds 80 units; `spent_units` equals the real cost | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R9 | A 429 costs nothing | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R10 | The same call is not repeated within 1 s of its 429 | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R11 | Up to three 429s in a row are survived: a fourth attempt is made for every call type | implementer | accepted | STAGE 2 PASS @ 8829242 |
 | R12 | A build under 10 s when calls answer within 1 s, not counting time waiting after a 429 | implementer | gap | holds for up to 10 builds at once; BLOCKERS.md B2 |
-| R13 | Exactly one answered search per build has the bare domain as its query, under 429s too | implementer | open | |
-| R14 | Service runs with the four new browser-vendor variables set or unset | implementer | open | |
+| R13 | Exactly one answered search per build has the bare domain as its query, under 429s too | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R14 | Service runs with the four new browser-vendor variables set or unset | implementer | accepted | STAGE 2 PASS @ 8829242 |
 
 ### Candidates (W1)
 | # | Requirement | Owner | Status | Evidence |
 |---|---|---|---|---|
-| R15 | Every value an evidence page supports is a candidate, once per page | implementer | open | |
-| R16 | The page each research claim cites is evidence, whether or not the claim is supported, and is read like any other page | implementer | open | |
-| R17 | An unsupported research claim is not a candidate | implementer | open | |
-| R18 | Each field has `candidates` with value, url, excerpt, provider, kind, published_at, retrieved_at, selected | implementer | open | |
-| R19 | `published_at` is RFC 3339 with offset, or null | implementer | open | |
-| R20 | `retrieved_at` is the build's time | implementer | open | |
-| R21 | `selected` is true on exactly one candidate, the first | implementer | open | |
-| R22 | `candidates` are those of the last `ready` build, in rank order; none gives `[]` and `unknown` | implementer | open | |
-| R23 | Values are equal as JSON values; strings compared exactly after trimming | implementer | open | |
+| R15 | Every value an evidence page supports is a candidate, once per page | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R16 | The page each research claim cites is evidence, whether or not the claim is supported, and is read like any other page | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R17 | An unsupported research claim is not a candidate | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R18 | Each field has `candidates` with value, url, excerpt, provider, kind, published_at, retrieved_at, selected | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R19 | `published_at` is RFC 3339 with offset, or null | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R20 | `retrieved_at` is the build's time | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R21 | `selected` is true on exactly one candidate, the first | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R22 | `candidates` are those of the last `ready` build, in rank order; none gives `[]` and `unknown` | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R23 | Values are equal as JSON values; strings compared exactly after trimming | implementer | accepted | STAGE 2 PASS @ 8829242 |
 
 ### Selection rule and status (W1)
 | # | Requirement | Owner | Status | Evidence |
 |---|---|---|---|---|
-| R24 | Authority: own = filing > news > aggregator; null kind ranks as aggregator | implementer | open | |
-| R25 | Later `published_at` first, compared as instants across offsets; none ranks last in its authority | implementer | open | |
-| R26 | Then smaller URL by code point; then provider order nimble, tavily, kernel, browserbase | implementer | open | |
-| R27 | Then smaller value: integers as numbers, strings by code point after trimming | implementer | open | |
-| R28 | `value` is the selected value; `citations` are url, excerpt, provider of every candidate with it, in rank order | implementer | open | |
-| R29 | Same candidates always give the same value | implementer | open | |
-| R30 | `known`, `contested`, `unknown` follow the number of distinct values | implementer | open | |
-| R31 | `GET /dossiers` is unchanged; `legal_name` and `q` use the selected value | implementer | open | |
+| R24 | Authority: own = filing > news > aggregator; null kind ranks as aggregator | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R25 | Later `published_at` first, compared as instants across offsets; none ranks last in its authority | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R26 | Then smaller URL by code point; then provider order nimble, tavily, kernel, browserbase | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R27 | Then smaller value: integers as numbers, strings by code point after trimming | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R28 | `value` is the selected value; `citations` are url, excerpt, provider of every candidate with it, in rank order | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R29 | Same candidates always give the same value | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R30 | `known`, `contested`, `unknown` follow the number of distinct values | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R31 | `GET /dossiers` is unchanged; `legal_name` and `q` use the selected value | implementer | accepted | STAGE 2 PASS @ 8829242 |
 
 ### Upgrade and state transfer (W1)
 | # | Requirement | Owner | Status | Evidence |
 |---|---|---|---|---|
-| R32 | A stage 1 export is accepted; accounts, tokens and dossiers survive | implementer | open | |
+| R32 | A stage 1 export is accepted; accounts, tokens and dossiers survive | implementer | accepted | STAGE 2 PASS @ 8829242 |
 | R33 | Each imported field gains one candidate per value per page that the served stage 1 text supports | implementer | gap | stage 1 export holds only the held value's citations; BLOCKERS.md B1 |
-| R34 | Imported candidates: provider as served, kind and published_at null (stage 1 records neither), retrieved_at = researched_at | implementer | open | |
-| R35 | Imported value, status and citations follow from the candidates | implementer | open | |
-| R36 | A request whose response was lost before the export replays after import with the same key and body | implementer | open | |
-| R37 | The next completed build replaces imported candidates | implementer | open | |
-| R38 | Import makes no provider call | implementer | open | |
-| R39 | A stage 2 export round-trips with candidates and evidence intact | implementer | open | |
-| R40 | Invalid candidate data in an import is 422 and changes nothing | implementer | open | |
-| R41 | An export during a build holds the pre-build candidates | implementer | open | |
+| R34 | Imported candidates: provider as served, kind and published_at null (stage 1 records neither), retrieved_at = researched_at | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R35 | Imported value, status and citations follow from the candidates | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R36 | A request whose response was lost before the export replays after import with the same key and body | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R37 | The next completed build replaces imported candidates | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R38 | Import makes no provider call | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R39 | A stage 2 export round-trips with candidates and evidence intact | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R40 | Invalid candidate data in an import is 422 and changes nothing | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R41 | An export during a build holds the pre-build candidates | implementer | accepted | STAGE 2 PASS @ 8829242 |
 
 ### Screens (W2)
 | # | Requirement | Owner | Status | Evidence |
@@ -137,13 +137,13 @@ Evidence is filled in from reviewer verdicts only.
 ### Stage 1 rules that must still hold
 | # | Requirement | Owner | Status | Evidence |
 |---|---|---|---|---|
-| R76 | Stage 1 suite and stage 1 unit tests pass | implementer | open | |
-| R77 | Auth, idempotency, errors, clock and reset unchanged | implementer | open | |
-| R78 | No 5xx under 50 requests in flight or provider errors | implementer | open | |
-| R79 | Live timing: no call abandoned before 30 s, gathering not stopped before 120 s, end within 300 s | implementer | open | |
-| R80 | Every provider request goes through `web_router` | implementer | open | |
-| R81 | Starts with only `PORT`, healthy in 60 s at 2 vCPU and 3 GiB, no runtime outbound except providers | implementer | open | |
-| R82 | `failed` only when no provider call succeeded; a failed build keeps fields and candidates | implementer | open | |
+| R76 | Stage 1 suite and stage 1 unit tests pass | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R77 | Auth, idempotency, errors, clock and reset unchanged | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R78 | No 5xx under 50 requests in flight or provider errors | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R79 | Live timing: no call abandoned before 30 s, gathering not stopped before 120 s, end within 300 s | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R80 | Every provider request goes through `web_router` | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R81 | Starts with only `PORT`, healthy in 60 s at 2 vCPU and 3 GiB, no runtime outbound except providers | implementer | accepted | STAGE 2 PASS @ 8829242 |
+| R82 | `failed` only when no provider call succeeded; a failed build keeps fields and candidates | implementer | accepted | STAGE 2 PASS @ 8829242 |
 | R83 | UI assets are inside the image | implementer | accepted | W2 ACCEPT @ e265832 |
 | R84 | `RUN.md` builds and starts stage 2 with one command | implementer | accepted | W2 ACCEPT @ e265832 |
 
@@ -152,3 +152,4 @@ Evidence is filled in from reviewer verdicts only.
 - G1 (R65, not blocking): if the session ends while a request's outcome is unknown, signing in again drops the saved key, so a retry uses a new one. Found by reviewer-2 by reading `ui/screen-auth.js`; not run.
 - G2 (R4, R15): the largest companies cannot have every page rendered in 80 units, so some third-party pages are read from raw text only.
 - G3: every query contains the domain, so a page that uses only the company's name can be missed.
+- G4 (R15): stopping the search when seven queries find 10 or fewer pages lost one page at each of 2 of 36 random mid-size companies.
