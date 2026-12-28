@@ -23,3 +23,4 @@ time | stage | item | event | note
 2026-11-14T21:28-08:00 | 1 | - | final | tagged stage-1-final; stage-1 copied to stage-2 (stage-2 spec not opened, per task scope)
 2026-12-27T22:52-08:00 | 2 | - | started | coordinator-2 took over from coordinator (offline). Spec path in the dispatch was a placeholder; specs found in the kickoff kit. Docker Desktop was off; started
 2026-12-27T22:52-08:00 | 2 | - | planned | stage-2/PLAN.md: 84 requirements, W1 evidence and candidates, W2 screens, W3 audit; BLOCKERS.md B1 opened
+2026-12-27T22:53-08:00 | 2 | W1 | dispatched | full spec (2 msgs) + W1 evidence and candidates to implementer; reviewer-2 writing spec-only checks
