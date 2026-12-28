@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from aiohttp import web
 
 import research as research_mod
+import rules
 
 FIELD_NAMES = research_mod.FIELD_NAMES
 MISSING = object()
@@ -162,6 +163,10 @@ class Store:
 S = Store()
 
 
+def no_evidence():
+    return {"pages": [], "claims": []}
+
+
 def blank_fields():
     return {n: research_mod.unknown_field() for n in FIELD_NAMES}
 
@@ -215,6 +220,7 @@ async def run_build(gen, dossier, build_time):
         return
     if result.get("any_call_succeeded"):
         dossier["fields"] = result["fields"]
+        dossier["evidence"] = result["evidence"]
         dossier["researched_at"] = build_time
         dossier["state"] = dossier["last_state"] = "ready"
     else:
@@ -336,7 +342,8 @@ async def h_create_dossier(request, raw):
         S.dossier_seq += 1
         d = {"dossier_id": f"d_{S.dossier_seq}", "domain": domain, "state": "building",
              "last_state": None, "fields": blank_fields(), "researched_at": None,
-             "spent_units": 0, "pre_spent": 0, "building": False}
+             "spent_units": 0, "pre_spent": 0, "building": False,
+             "evidence": no_evidence()}
         S.dossiers[domain] = d
         start_build(d)
         status = 202
@@ -475,6 +482,7 @@ def h_export(request):
             "state": (d["last_state"] or "failed") if d["building"] else d["state"],
             "fields": d["fields"], "researched_at": d["researched_at"],
             "spent_units": d["pre_spent"] if d["building"] else d["spent_units"],
+            "evidence": d["evidence"],
         })
     idem = [{"user_id": k[0], "method": k[1], "path": k[2], "key": k[3],
              "canon": r["canon"], "status": r["status"], "response": r["response"]}
@@ -506,6 +514,83 @@ def _is_int(v):
 _SEQ_ID = re.compile(r"d_([0-9]{1,18})")
 
 
+def _value_ok(field, v):
+    if field in rules.INT_FIELDS:
+        return _is_int(v)
+    return isinstance(v, str)
+
+
+def _strings(obj, keys):
+    return isinstance(obj, dict) and all(isinstance(obj.get(k), str) for k in keys)
+
+
+def _import_candidate(field, c):
+    """A validated stage 2 candidate (its `selected` is derived again)."""
+    _check(_strings(c, ("url", "excerpt", "provider", "retrieved_at")), "candidate")
+    _check(c["provider"] in rules.PROVIDERS, "candidate provider")
+    _check(_value_ok(field, c.get("value")), "candidate value")
+    _check("kind" in c and (c["kind"] is None or c["kind"] in rules.KINDS), "candidate kind")
+    _check("published_at" in c and (c["published_at"] is None
+           or rules.parse_rfc3339(c["published_at"]) is not None), "candidate published_at")
+    _check(isinstance(c.get("selected"), bool), "candidate selected")
+    return {k: c[k] for k in ("value", "url", "excerpt", "provider", "kind",
+                              "published_at", "retrieved_at")}
+
+
+def _from_citations(field, fv, researched_at):
+    """Stage 1 field: one candidate per (value, URL) its citations hold."""
+    _check(fv.get("status") in ("known", "unknown"), "field status")
+    if fv["value"] is None:
+        return []
+    _check(_value_ok(field, fv["value"]), "field value")
+    out = {}
+    for c in fv["citations"]:
+        _check(_strings(c, ("url", "excerpt", "provider")), "citation")
+        _check(c["provider"] in rules.PROVIDERS, "citation provider")
+        _check(researched_at is not None, "researched_at missing")
+        out.setdefault(c["url"], {
+            "value": fv["value"], "url": c["url"], "excerpt": c["excerpt"],
+            "provider": c["provider"], "kind": None, "published_at": None,
+            "retrieved_at": researched_at})
+    return list(out.values())
+
+
+def _import_fields(f, researched_at):
+    """Fields of either stage's export, with value, status and citations derived again."""
+    _check(isinstance(f, dict) and set(f) == set(FIELD_NAMES), "fields")
+    for fv in f.values():
+        _check(isinstance(fv, dict) and isinstance(fv.get("citations"), list)
+               and "value" in fv, "field")
+    stage2 = ["candidates" in fv for fv in f.values()]
+    _check(all(stage2) or not any(stage2), "mixed field formats")
+    out = {}
+    for name in FIELD_NAMES:
+        fv = f[name]
+        if stage2[0]:
+            _check(fv.get("status") in ("known", "contested", "unknown"), "field status")
+            _check(isinstance(fv["candidates"], list), "candidates")
+            cands = [_import_candidate(name, c) for c in fv["candidates"]]
+            keys = {(rules.clean_value(c["value"]), c["url"]) for c in cands}
+            _check(len(keys) == len(cands), "duplicate candidate")
+        else:
+            cands = _from_citations(name, fv, researched_at)
+        out[name] = rules.field_result(cands)
+    return out
+
+
+def _import_evidence(ev):
+    if ev is None:
+        return no_evidence()
+    _check(isinstance(ev, dict) and isinstance(ev.get("pages"), list)
+           and isinstance(ev.get("claims"), list), "evidence")
+    for p in ev["pages"]:
+        _check(_strings(p, ("url", "provider", "text")) and isinstance(p.get("rendered"), bool)
+               and p["provider"] in rules.PROVIDERS, "evidence page")
+    for c in ev["claims"]:
+        _check(_strings(c, ("field", "url", "excerpt")) and "value" in c, "evidence claim")
+    return {"pages": ev["pages"], "claims": ev["claims"]}
+
+
 def parse_import(obj):
     _check(obj.get("track") == "dossier", "wrong track")
     _check(_is_int(obj.get("format_version")) and obj["format_version"] == 1, "wrong version")
@@ -535,16 +620,14 @@ def parse_import(obj):
         _check(d.get("state") in ("ready", "failed"))
         _check(d.get("researched_at") is None or isinstance(d["researched_at"], str))
         _check(_is_int(d.get("spent_units")) and d["spent_units"] >= 0)
-        f = d.get("fields")
-        _check(isinstance(f, dict) and set(f) == set(FIELD_NAMES))
-        for fv in f.values():
-            _check(isinstance(fv, dict) and fv.get("status") in ("known", "unknown")
-                   and isinstance(fv.get("citations"), list) and "value" in fv)
+        fields = _import_fields(d.get("fields"), d["researched_at"])
+        evidence = _import_evidence(d.get("evidence"))
         _check(d["domain"] not in dossiers and d["dossier_id"] not in ids, "duplicate dossier")
         ids.add(d["dossier_id"])
         dossiers[d["domain"]] = {
             "dossier_id": d["dossier_id"], "domain": d["domain"], "state": d["state"],
-            "last_state": d["state"], "fields": f, "researched_at": d["researched_at"],
+            "last_state": d["state"], "fields": fields, "evidence": evidence,
+            "researched_at": d["researched_at"],
             "spent_units": d["spent_units"], "pre_spent": d["spent_units"], "building": False}
     idem = {}
     for r in st["idempotency"]:

@@ -2,14 +2,15 @@
 
 Interface used by app.py:
     await research(domain, clock_time, on_spend=None)
-        -> {"fields", "spent_units", "any_call_succeeded"}
+        -> {"fields", "evidence", "spent_units", "any_call_succeeded"}
 `on_spend(units)` is called as each provider call is accounted for.
 """
 import asyncio
 import os
+import re
 import time
-from urllib.parse import urlparse
 
+import rules
 import support
 
 FIELD_NAMES = ["legal_name", "hq_city", "ceo", "founded_year", "headcount_range", "funding_total"]
@@ -17,23 +18,22 @@ BUDGET = 80
 RESEARCH_COST = 25
 SEARCH_COST = 1
 EXTRACT_COST = 1
-CITATION_RESERVE = 5       # units kept back for pages a research claim cites
-MAX_CITATIONS = 10
-EXTRACT_CONCURRENCY = 8
-RETRY_WAIT = 1.1           # a call repeated < 1 s after a refusal is refused again
-
+RENDER_COST = 3
+CITED_RESERVE = 14         # units kept back for the pages research claims cite
+MAX_SEARCHES = 18
+SEARCH_ROUNDS = 3          # rounds after the first; each round's queries run together
+ROUND_QUERIES = 4
+EXTRACT_CONCURRENCY = 24
+ATTEMPTS = 4               # a call answered 429 is made up to this many times
+RATE_WAIT = 1.05           # the same call < 1 s after a 429 is refused again
+RETRY_WAIT = 1.1           # other refusals
 # an empty base URL would make every call fail: treat it as unset
 if os.environ.get("NIMBLE_BASE_URL", None) == "":
     os.environ.pop("NIMBLE_BASE_URL")
 
 
 def unknown_field():
-    return {"value": None, "status": "unknown", "citations": []}
-
-
-def is_live():
-    base = os.environ.get("NIMBLE_BASE_URL")
-    return not base or urlparse(base).hostname == "sdk.nimbleway.com"
+    return {"value": None, "status": "unknown", "citations": [], "candidates": []}
 
 
 # ---------------------------------------------------------------- error classes
@@ -47,7 +47,8 @@ def _chain(exc):
 
 
 def classify(exc):
-    """'refused' (error status, free), 'nopage' (answered, nothing for the URL) or 'lost' (billed)."""
+    """'limited' (429, free), 'refused' (other error status, free), 'nopage' (answered,
+    nothing for the URL) or 'lost' (billed)."""
     try:
         from nimble_python import APIConnectionError, APIStatusError
     except Exception:  # pragma: no cover
@@ -56,7 +57,7 @@ def classify(exc):
         if APIConnectionError and isinstance(e, APIConnectionError):
             return "lost"  # includes timeouts
         if APIStatusError and isinstance(e, APIStatusError):
-            return "refused"
+            return "limited" if getattr(e, "status_code", None) == 429 else "refused"
     if "no URL could be extracted" in str(exc) or "fetched nothing" in str(exc):
         return "nopage"
     return "lost"
@@ -111,258 +112,282 @@ def research_schema():
             "additionalProperties": False}
 
 
+# ---------------------------------------------------------------- page tests
+
+# Wording that says a script fills part of a page. A false alarm costs a render (3 units);
+# a miss reads a wrong value, so this is deliberately broad.
+_SCRIPTED = re.compile(
+    r"java\s?script|\bloading\b|\bloads?\b|please wait|real[- ]?time|in your browser|"
+    r"\bscripts?\b|\benable (?:js|java)|\bjs\b|placeholder|"
+    r"\b(?:figures?|numbers?|data|values?|content|details|statistics|stats|totals?)\b[^.\n]{0,60}"
+    r"\b(?:live|updat\w*|refresh\w*|appear\w*|browser)\b|"
+    r"\b(?:live|latest|current|updated)\b[^.\n]{0,30}\b(?:figures?|numbers?|data|values?|totals?)\b",
+    re.IGNORECASE)
+
+
+def looks_scripted(text):
+    _, prose = support.parse_page(text)
+    return bool(_SCRIPTED.search(prose))
+
+
+_TITLE_NOISE = {"the", "a", "an", "of", "at", "on", "to", "in", "and", "for", "with", "its"}
+
+
+def title_words(title, skip):
+    return [w for w in re.findall(r"[a-z0-9]+", title.lower())
+            if w not in _TITLE_NOISE and w not in skip]
+
+
 # ---------------------------------------------------------------- build
 
 class Build:
-    def __init__(self, domain, on_spend, router=None):
+    def __init__(self, domain, clock_time, on_spend, router=None):
         self.domain = domain
+        self.clock_time = clock_time
         self.name = domain.split(".")[0].replace("-", " ")
         self.led = Ledger(on_spend)
         self.router = router or get_router()
         self.any_ok = False
-        self.live = is_live()
-        self.pages = {}        # url -> served text (extract), insertion ordered
-        self.page_order = []   # gathered URLs, most relevant first
-        self.evidence = []     # research-claim evidence: (field, value, url, excerpt)
-        self.claims = None     # (structured, citations) once research finished
-        self.verified = False
+        self.pages = {}        # url -> {"url", "provider", "rendered", "text"}
+        self.claims = []       # [{"field", "value", "url", "excerpt"}]
+        self.tasks = {}        # url -> the task reading it
+        self.results = {}      # url -> (search result title, hit count, best rank)
+        self.skipped = set()   # URLs not read because of the units kept back
         self.sem = asyncio.Semaphore(EXTRACT_CONCURRENCY)
-        self.tried = set()     # URLs an extract was already attempted for
+        self.searches = 0
+
+    def own(self, url):
+        return rules.host_of(url) == self.domain
 
     # -- accounted call -------------------------------------------------
-    async def call(self, cost, fn, keep=0):
-        """Run fn() after reserving cost. Returns (outcome, value): outcome in
-        ok | refused | lost | nopage | skipped."""
+    async def call(self, cost, fn, keep=0, retries=1):
+        """Reserve cost, run fn(), retry refusals, account. Returns (outcome, value):
+        outcome in ok | refused | limited | lost | nopage | skipped. A 429 is repeated after
+        a second, up to ATTEMPTS calls; other error statuses `retries` times."""
         if not self.led.reserve(cost, keep):
             return "skipped", None
-        actual = cost
+        actual = 0
         try:
-            val = await fn()
-            return "ok", val
-        except asyncio.CancelledError:
-            raise
-        except Exception as e:
-            kind = classify(e)
-            if kind == "refused":
-                actual = 0
-            return kind, e
+            limited = refused = 0
+            while True:
+                actual = cost  # billed unless an error status says otherwise
+                try:
+                    val = await fn()
+                    self.any_ok = True
+                    return "ok", val
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    kind = classify(e)
+                    if kind == "nopage":
+                        self.any_ok = True
+                    if kind not in ("limited", "refused"):
+                        return kind, e
+                    actual = 0
+                    if kind == "limited":
+                        limited += 1
+                        if limited >= ATTEMPTS:
+                            return kind, e
+                        await asyncio.sleep(RATE_WAIT)
+                    else:
+                        refused += 1
+                        if refused > retries:
+                            return kind, e
+                        await asyncio.sleep(RETRY_WAIT)
         finally:
             self.led.settle(cost, actual)
 
-    def _answered(self, outcome):
-        if outcome in ("ok", "nopage"):
-            self.any_ok = True
-
     # -- searches -------------------------------------------------------
-    async def search(self, query, retries):
-        results = []
-        for attempt in range(retries + 1):
-            out, val = await self.call(SEARCH_COST, lambda: self.router.search(
-                query, provider="nimble", max_results=10, search_depth="lite"))
-            self._answered(out)
-            if out == "ok":
-                return list(val.results)
-            if out == "refused" and attempt < retries:
-                await asyncio.sleep(RETRY_WAIT)
+    async def search(self, query, retries=1):
+        out, val = await self.call(SEARCH_COST, lambda: self.router.search(
+            query, provider="nimble", max_results=10, search_depth="lite"), retries=retries)
+        return list(val.results) if out == "ok" else []
+
+    def first_queries(self):
+        d = self.domain
+        return [f"{d} CEO chief executive leadership team",
+                f"{d} headquartered head office based in",
+                f"{d} founded established incorporated year",
+                f"{d} employs employees staff headcount",
+                f"{d} raised funding investment",
+                f"{d} legal name registered company"]
+
+    def next_queries(self, fresh, used):
+        """Queries built from the titles and sites of the pages the last round found."""
+        out = []
+        skip = set(re.findall(r"[a-z0-9]+", self.domain.lower()))
+        seen_words = set()
+        for url in sorted(fresh, key=lambda u: self.results[u][2], reverse=True):
+            words = title_words(self.results[url][0], skip)
+            if not words or set(words) <= seen_words:
+                words = title_words(rules.host_of(url).rsplit(".", 1)[0], skip)
+            if not words:
                 continue
-            break
-        return results
+            seen_words.update(words)
+            q = f"{self.domain} " + " ".join(words[:8])
+            if q not in used:
+                used.add(q)
+                out.append(q)
+            if len(out) == ROUND_QUERIES:
+                break
+        return out
 
-    def queries(self):
-        n = self.name
-        return [n, f"{n} CEO", f"{n} headquarters", f"{n} founded", f"{n} employees",
-                f"{n} funding", f"{n} legal name"]
-
-    # -- extraction -----------------------------------------------------
-    async def extract(self, url, keep):
-        if url in self.tried:
-            return
-        self.tried.add(url)
-        async with self.sem:
-            for attempt in range(2):
-                out, val = await self.call(EXTRACT_COST, lambda: self.router.extract(
-                    [url], provider="nimble", format="markdown"), keep=keep)
-                self._answered(out)
-                if out == "ok":
-                    docs = [d for d in val.documents if d.content]
-                    if docs:
-                        self.pages[url] = docs[0].content
-                    return
-                if out == "refused" and attempt == 0:
-                    await asyncio.sleep(RETRY_WAIT)
+    def take(self, results):
+        """Record search results; start reading new pages at once. Returns the new URLs."""
+        fresh = []
+        for rank, r in enumerate(results):
+            u = r.url
+            if not u or not u.lower().startswith(("http://", "https://")):
+                continue
+            hay = f"{u} {r.title} {r.description}".lower()
+            if u not in self.results:
+                if not (self.own(u) or self.domain in hay or self.name.lower() in hay):
                     continue
-                return
+                self.results[u] = (r.title or "", 1, rank)
+                fresh.append(u)
+        for u in sorted(fresh, key=lambda u: (not self.own(u), self.results[u][2])):
+            self.read(u, CITED_RESERVE)
+        return fresh
+
+    async def run_round(self, queries, retries=1):
+        queries = queries[:max(0, MAX_SEARCHES - self.searches)]
+        self.searches += len(queries)
+        lists = await asyncio.gather(*[self.search(q, retries) for q in queries])
+        return [u for results in lists for u in self.take(results)]
+
+    async def discover(self):
+        async def bare():
+            self.searches += 1
+            return self.take(await self.search(self.domain, retries=2))
+        a, b = await asyncio.gather(bare(), self.run_round(self.first_queries()))
+        fresh, used = a + b, set()
+        fields = self.first_queries()
+        variants = [f"{self.domain} news announcement update", f"{self.domain} company profile directory listing",
+                    f"{self.domain} about us", f"{self.domain} interview spotlight review"]
+        for n in range(SEARCH_ROUNDS):
+            queries = self.next_queries(fresh, used)
+            if n == 0:
+                queries = variants + queries
+            if not queries:
+                break
+            fresh = await self.run_round(queries)
+            if not fresh:
+                break
+
+    # -- reading pages --------------------------------------------------
+    def read(self, url, keep):
+        task = self.tasks.get(url)
+        if task is None:
+            task = self.tasks[url] = asyncio.ensure_future(self._read(url, keep))
+        return task
+
+    async def _read(self, url, keep):
+        async with self.sem:
+            if self.own(url):
+                await self.extract(url, True, keep)
+            else:
+                await self.extract(url, False, keep)
+                page = self.pages.get(url)
+                if page and looks_scripted(page["text"]):
+                    await self.extract(url, True, keep)
+
+    async def extract(self, url, render, keep):
+        options = {"provider_options": {"render": True}} if render else {}
+        out, val = await self.call(RENDER_COST if render else EXTRACT_COST, lambda: self.router.extract(
+            [url], provider="nimble", format="markdown", **options), keep=keep)
+        if out == "ok":
+            docs = [d for d in val.documents if d.content]
+            if docs:
+                self.pages[url] = {"url": url, "provider": "nimble", "rendered": render,
+                                   "text": docs[0].content}
+        elif out == "skipped":
+            self.skipped.add(url)
 
     # -- research run ---------------------------------------------------
     async def research_run(self, deadline):
         query = (f"Research the company with the web domain {self.domain}: find its "
                  + ", ".join(FIELD_NAMES) + ".")
-        job = None
-        for attempt in range(3):
-            out, val = await self.call(RESEARCH_COST, lambda: self.router.submit_research(
-                query, provider="nimble", output_schema=research_schema()))
-            self._answered(out)
-            if out == "ok":
-                job = val
-                break
-            if out == "refused" and attempt < 2:
-                await asyncio.sleep(RETRY_WAIT)
-                continue
+        out, job = await self.call(RESEARCH_COST, lambda: self.router.submit_research(
+            query, provider="nimble", output_schema=research_schema()), retries=2)
+        if out != "ok":
             return
         try:
-            remaining = max(1.0, deadline - time.monotonic())
-            resp = await job.aresult(timeout=remaining)
+            resp = await job.aresult(timeout=max(1.0, deadline - time.monotonic()))
         except asyncio.CancelledError:
             raise
         except Exception:
             return
-        self.claims = (resp.structured if isinstance(resp.structured, dict) else {},
-                       list(resp.citations or []))
+        structured = resp.structured if isinstance(resp.structured, dict) else {}
+        for c in resp.citations or []:
+            url = c.url
+            if not url or not url.lower().startswith(("http://", "https://")):
+                continue
+            path = c.field or ""
+            field = path[2:] if path.startswith("$.") else path.lstrip("$.")
+            excerpts = [c.snippet] if c.snippet else []
+            excerpts += [e for e in (c.extra or {}).get("excerpts", []) if isinstance(e, str)]
+            value = structured.get(field) if field in FIELD_NAMES else None
+            if not isinstance(value, (str, int, type(None))):
+                value = None
+            self.claims.append({"field": field, "value": value, "url": url,
+                                "excerpt": excerpts[0] if excerpts else ""})
+
+    async def read_cited(self):
+        urls = list(dict.fromkeys(c["url"] for c in self.claims))
+        await asyncio.gather(*[self.read(u, 0) for u in urls])
+        # pages the reserve stopped get another try: cited ones first, then the rest
+        for group in (urls, sorted(self.skipped, key=lambda u: (not self.own(u), u))):
+            again = [u for u in group if u in self.skipped]
+            self.skipped.difference_update(again)
+            await asyncio.gather(*[self.extract(u, self.own(u) or (
+                u in self.pages and looks_scripted(self.pages[u]["text"])), 0) for u in again])
+            for u in again:  # a raw page just read may still need rendering
+                page = self.pages.get(u)
+                if page and not page["rendered"] and looks_scripted(page["text"]):
+                    await self.extract(u, True, 0)
+
+    async def use_leftover(self):
+        """Render raw pages while units last, highest authority first."""
+        def key(page):
+            kind, published = rules.page_meta(page["text"], page["url"], self.domain)
+            return rules.rank_key({"value": "", "url": page["url"], "provider": "nimble",
+                                   "kind": kind, "published_at": published})
+        raw = sorted((p for p in self.pages.values() if not p["rendered"]), key=key)
+        n = max(0, (BUDGET - self.led.total()) // RENDER_COST)
+        await asyncio.gather(*[self.extract(p["url"], True, 0) for p in raw[:n]])
 
     # -- pipeline -------------------------------------------------------
     async def run(self, deadline):
-        # research is reserved first so searches/extracts can never starve it
+        # research is reserved first so searches and extracts can never starve it
         research_task = asyncio.ensure_future(self.research_run(deadline))
-        await asyncio.sleep(0)  # let it reserve its units before anything else
-        domain_task = asyncio.ensure_future(self.search(self.domain, retries=2))
-        other = [asyncio.ensure_future(self.search(q, retries=1)) for q in self.queries()]
+        await asyncio.sleep(0)
         try:
-            lists = await asyncio.gather(domain_task, *other)
-            await self.gather_pages(lists)
-            await asyncio.gather(research_task, return_exceptions=True)
-            await self.verify_claims()
-            self.verified = True
+            await self.discover()
+            await asyncio.gather(*list(self.tasks.values()))
+            await research_task
+            await self.read_cited()
+            await self.use_leftover()
         finally:
-            for t in [research_task, domain_task, *other]:
+            for t in [research_task, *self.tasks.values()]:
                 if not t.done():
                     t.cancel()
 
-    async def gather_pages(self, lists):
-        score = {}
-        dom, nm = self.domain.lower(), self.name.lower()
-        for qi, results in enumerate(lists):
-            for rank, r in enumerate(results):
-                u = r.url
-                if not u or not u.lower().startswith(("http://", "https://")):
-                    continue
-                hay = f"{u} {r.title} {r.description}".lower()
-                ent = score.setdefault(u, [0, 0, 99])
-                if dom in hay or nm in hay:
-                    ent[0] = 1
-                ent[1] += 1
-                ent[2] = min(ent[2], rank)
-        urls = sorted(score, key=lambda u: (-score[u][0], -score[u][1], score[u][2], u))
-        # leave room for the research run (if still pending) and for cited pages
-        n = max(0, BUDGET - self.led.total() - CITATION_RESERVE)
-        urls = urls[:n]
-        await asyncio.gather(*[self.extract(u, CITATION_RESERVE) for u in urls])
-        self.page_order = urls
-
-    async def verify_claims(self, fetch=True):
-        if not self.claims:
-            return
-        structured, citations = self.claims
-        need = []
-        for c in citations:
-            if c.url and c.url not in self.pages and c.url not in need:
-                need.append(c.url)
-        if fetch:
-            await asyncio.gather(*[self.extract(u, 0) for u in need])
-        for c in citations:
-            path = (c.field or "")
-            fname = path[2:] if path.startswith("$.") else path.lstrip("$.")
-            if fname not in FIELD_NAMES:
-                continue
-            value = normalise_claim(fname, structured.get(fname))
-            if value is None:
-                continue
-            excerpts = [c.snippet] if c.snippet else []
-            excerpts += [e for e in (c.extra or {}).get("excerpts", []) if isinstance(e, str)]
-            good = [collapse_strip(e) for e in excerpts
-                    if 1 <= len(collapse_strip(e)) <= 500
-                    and support.supports(e, fname, value, self.domain)]
-            if not good or not c.url:
-                continue
-            text = self.pages.get(c.url)
-            if text is None:
-                # the page could not be fetched: the research run itself served this excerpt
-                # for this URL, so keep it unless it looks like a header line
-                for ex in good:
-                    if not support._is_header_line(ex):
-                        self.evidence.append((fname, value, c.url, ex))
-                        break
-                continue
-            _, prose = support.parse_page(text)
-            cp = support.collapse(prose)
-            for ex in good:
-                if ex in cp:
-                    self.evidence.append((fname, value, c.url, ex))
-                    break
-
-    # -- decision -------------------------------------------------------
-    def decide(self):
-        fields = {f: unknown_field() for f in FIELD_NAMES}
-        evidence = []
-        ordered = [u for u in self.page_order if u in self.pages] + \
-                  [u for u in self.pages if u not in self.page_order]
-        for u in ordered:
-            for f, v, ex in support.page_evidence(self.pages[u], self.domain):
-                evidence.append((f, v, u, ex))
-        evidence += self.evidence
-        for f in FIELD_NAMES:
-            groups = {}  # value -> ordered list of (url, excerpt)
-            order = []
-            for ef, v, url, ex in evidence:
-                if ef != f:
-                    continue
-                key = (type(v).__name__, v)
-                if key not in groups:
-                    groups[key] = []
-                    order.append(key)
-                if (url, ex) not in groups[key]:
-                    groups[key].append((url, ex))
-            if not groups:
-                continue
-            best = max(order, key=lambda k: (len(groups[k]), -order.index(k)))
-            cites = groups[best][:MAX_CITATIONS]
-            fields[f] = {"value": best[1], "status": "known",
-                         "citations": [{"url": u, "excerpt": ex, "provider": "nimble"}
-                                       for u, ex in cites]}
-        return fields
-
-
-def collapse_strip(s):
-    return support.collapse(s).strip()
-
-
-def normalise_claim(field, v):
-    if v is None or isinstance(v, bool):
-        return None
-    if field in ("founded_year", "funding_total"):
-        if isinstance(v, int):
-            return v
-        if isinstance(v, float) and v == int(v):
-            return int(v)
-        if isinstance(v, str) and v.strip().isdigit():
-            return int(v.strip())
-        return None
-    return v.strip() if isinstance(v, str) and v.strip() else None
+    def result(self):
+        pages = list(self.pages.values())
+        found = rules.candidates_from_pages(pages, self.domain, self.clock_time)
+        return {"fields": {f: rules.field_result(found[f]) for f in FIELD_NAMES},
+                "evidence": {"pages": pages, "claims": self.claims},
+                "spent_units": self.led.spent, "any_call_succeeded": self.any_ok}
 
 
 async def research(domain, clock_time, on_spend=None, router=None):
-    b = Build(domain, on_spend, router)
+    b = Build(domain, clock_time, on_spend, router)
     hard_stop = 280.0
     deadline = time.monotonic() + hard_stop
     try:
         await asyncio.wait_for(b.run(deadline), timeout=hard_stop)
     except asyncio.CancelledError:
         raise
-    except Exception:  # includes the hard-stop timeout: finish with what we have
+    except Exception:  # includes the hard-stop timeout: finish with what was read
         pass
-    try:  # claims/pages already received still count; no further provider calls
-        if b.claims and not b.verified:
-            await b.verify_claims(fetch=False)
-    except Exception:
-        pass
-    return {"fields": b.decide(), "spent_units": b.led.spent,
-            "any_call_succeeded": b.any_ok}
+    return b.result()

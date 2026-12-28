@@ -1,4 +1,4 @@
-"""API probes against a running service: BASE_URL=http://localhost:8000 pytest stage-1/tests"""
+"""API probes against a running service: BASE_URL=http://localhost:8000 pytest stage-2/tests"""
 import json
 import os
 import time
@@ -131,7 +131,8 @@ def test_build_lifecycle_and_get():
     assert b["state"] == "ready" and b["researched_at"] == "2026-03-01T09:00:00+00:00"
     assert b["spent_units"] >= 0 and len(b["fields"]) == 6
     for f in b["fields"].values():
-        assert (f["status"] == "known") == (f["value"] is not None) == bool(f["citations"])
+        assert (f["status"] != "unknown") == (f["value"] is not None) == bool(f["citations"])
+        assert bool(f["candidates"]) == (f["value"] is not None)
     assert call("POST", "/_test/clock", {"now": "2026-03-02T09:00:00+02:00"})[0] == 204
     assert code(call("POST", "/_test/clock", {"now": "2026-03-01T00:00:00+00:00"})) == "validation_failed"
     assert code(call("POST", "/_test/clock", {"now": "2026-03-05T00:00:00"})) == "validation_failed"
@@ -217,3 +218,60 @@ def test_bad_import_leaves_state_untouched():
     # an id like d_<5000 digits> must also not 500
     d2 = dict(exp["state"]["dossiers"][0], dossier_id="d_" + "7" * 5000)
     assert call("POST", "/_test/import", dict(exp, state=dict(exp["state"], dossiers=[d2])))[0] in (204, 422)
+
+
+def cand(value, url, **kw):
+    c = {"value": value, "url": url, "excerpt": "x", "provider": "nimble", "kind": None,
+         "published_at": None, "retrieved_at": FIX["now"], "selected": True}
+    c.update(kw)
+    return c
+
+
+def state_with(fields, **extra):
+    d = {"dossier_id": "d_1", "domain": "acme.test", "state": "ready", "fields": fields,
+         "researched_at": FIX["now"], "spent_units": 3}
+    d.update(extra)
+    return {"track": "dossier", "format_version": 1, "state": {
+        "users": [], "tokens": [], "dossiers": [d], "idempotency": [], "dossier_seq": 1}}
+
+
+def empty_fields(**over):
+    names = ["legal_name", "hq_city", "ceo", "founded_year", "headcount_range", "funding_total"]
+    out = {n: {"value": None, "status": "unknown", "citations": [], "candidates": []} for n in names}
+    out.update(over)
+    return out
+
+
+def test_stage1_fields_import_into_candidates():
+    fields = empty_fields(ceo={"value": "Dana Ruiz", "status": "known", "citations": [
+        {"url": "https://a.test/1", "excerpt": "one", "provider": "nimble"},
+        {"url": "https://a.test/1", "excerpt": "two", "provider": "nimble"},
+        {"url": "https://a.test/0", "excerpt": "three", "provider": "nimble"}]})
+    for f in fields.values():
+        f.pop("candidates", None)
+    assert call("POST", "/_test/import", state_with(fields))[0] == 204
+    out = call("GET", "/_test/export")[1]["state"]["dossiers"][0]["fields"]["ceo"]
+    assert [c["url"] for c in out["candidates"]] == ["https://a.test/0", "https://a.test/1"]
+    assert [c["selected"] for c in out["candidates"]] == [True, False]
+    assert out["status"] == "known" and len(out["citations"]) == 2
+    assert all(c["kind"] is None and c["published_at"] is None
+               and c["retrieved_at"] == FIX["now"] for c in out["candidates"])
+
+
+@pytest.mark.parametrize("bad", [
+    {"value": 1}, {"kind": "blog"}, {"provider": "exa"}, {"published_at": "yesterday"},
+    {"url": None}, {"selected": "yes"}])
+def test_bad_candidate_is_422_and_changes_nothing(bad):
+    good = empty_fields(ceo={"value": "A B", "status": "known", "citations": [],
+                             "candidates": [cand("A B", "https://a.test/1")]})
+    assert call("POST", "/_test/import", state_with(good))[0] == 204
+    before = call("GET", "/_test/export")[1]
+    wrong = empty_fields(ceo={"value": "A B", "status": "known", "citations": [],
+                              "candidates": [dict(cand("A B", "https://a.test/1"), **bad)]})
+    assert code(call("POST", "/_test/import", state_with(wrong))) == "validation_failed"
+    assert call("GET", "/_test/export")[1] == before
+
+
+def test_bad_evidence_is_422():
+    body = state_with(empty_fields(), evidence={"pages": [{"url": "u"}], "claims": []})
+    assert code(call("POST", "/_test/import", body)) == "validation_failed"

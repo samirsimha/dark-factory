@@ -2,36 +2,52 @@
 import asyncio
 import os
 import sys
+import time
 from types import SimpleNamespace as NS
+
+import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import research  # noqa: E402
 
 D = "acme-robotics.test"
-PAGE = "Kind: own\nFacts: {}\n\nAcme Robotics was founded in 2014. Acme Robotics CEO: Sam Ortiz.\nAcme Robotics has raised $12M."
+OWN = "https://acme-robotics.test/about"
+CITED = "https://cited.test/1"
+PAGE = "Kind: own\n\nAcme Robotics was founded in 2014. Acme Robotics CEO: Sam Ortiz."
+OTHER = "Kind: news\n\nDana Ruiz has led Acme Robotics as chief executive since 2021."
+SCRIPTED = "Kind: news\n\nAcme Robotics is based in Austin. Turn on JavaScript to view the latest numbers."
+SHOWN = "Kind: news\n\nAcme Robotics is based in Plzen."
 
 
 class Job:
     async def aresult(self, timeout=None):
-        return NS(structured={"ceo": "Dana Ruiz"}, citations=[
-            NS(field="$.ceo", url="https://a.test/1", snippet="Dana Ruiz has led Acme Robotics as chief executive.", extra={})])
+        return NS(structured={"ceo": "Nobody Here"}, citations=[
+            NS(field="$.ceo", url=CITED, snippet="Nobody Here is chief executive of Acme Robotics.", extra={})])
 
 
 class Fake:
-    def __init__(self, many=60):
+    def __init__(self, per_query=10, text=OTHER):
         self.calls = []
-        self.many = many
+        self.per_query = per_query
+        self.text = text
 
     async def search(self, query, **kw):
         self.calls.append(("search", query))
-        res = [NS(url=f"https://x{i}.test/{query.replace(' ', '-')}", title=D, description="") for i in range(10)]
-        res[0] = NS(url="https://a.test/1", title="Acme Robotics", description="")
+        res = [NS(url=f"https://x{i}.test/{query.replace(' ', '-')}", title=D, description="")
+               for i in range(self.per_query)]
+        res.insert(0, NS(url=OWN, title="Acme Robotics", description=""))
         return NS(results=res)
 
     async def extract(self, urls, **kw):
-        self.calls.append(("extract", urls[0]))
-        return NS(documents=[NS(url=urls[0], content=PAGE if urls[0] == "https://a.test/1"
-                                else "Dana Ruiz has led Acme Robotics as chief executive since 2021.")])
+        render = bool(kw.get("provider_options", {}).get("render"))
+        self.calls.append(("render" if render else "extract", urls[0]))
+        if urls[0] == OWN:
+            text = PAGE
+        elif self.text == SCRIPTED:
+            text = SHOWN if render else SCRIPTED
+        else:
+            text = self.text
+        return NS(documents=[NS(url=urls[0], content=text)])
 
     async def submit_research(self, query, **kw):
         self.calls.append(("research", query))
@@ -40,28 +56,77 @@ class Fake:
 
 def run(router):
     spent = []
-    out = asyncio.run(research.research(D, "t", spent.append, router=router))
+    out = asyncio.run(research.research(D, "2026-03-01T09:00:00+00:00", spent.append, router=router))
     return out, spent
 
 
-def test_budget_and_domain_query():
-    r = Fake()
+def cost(calls):
+    return sum({"search": 1, "extract": 1, "render": 3, "research": 25}[k] for k, _ in calls)
+
+
+@pytest.mark.parametrize("per_query", [0, 2, 10])
+def test_budget_domain_query_and_cited_page(per_query):
+    r = Fake(per_query)
     out, spent = run(r)
-    assert out["spent_units"] == sum(spent) <= 80
-    assert [c for c in r.calls if c == ("search", D)] == [("search", D)]
-    assert sum(1 for c in r.calls if c[0] == "research") == 1
-    assert out["any_call_succeeded"]
+    assert out["spent_units"] == sum(spent) == cost(r.calls) <= 80
+    assert r.calls.count(("search", D)) == 1
+    assert all(D in q for k, q in r.calls if k == "search")
+    assert {u for u in (CITED, OWN)} <= {p["url"] for p in out["evidence"]["pages"]}
+    assert ("extract", OWN) not in r.calls and ("render", OWN) in r.calls
+    # an unsupported claim is no candidate, but its page is read like any other
+    values = [c["value"] for c in out["fields"]["ceo"]["candidates"]]
+    assert "Nobody Here" not in values and CITED in [c["url"] for c in out["fields"]["ceo"]["candidates"]]
 
 
-def test_fields_and_citations():
-    out, _ = run(Fake())
-    f = out["fields"]
-    assert f["founded_year"]["value"] == 2014 and f["funding_total"]["value"] == 12000000
-    # two supported ceo values: Sam Ortiz (one page) vs Dana Ruiz (many pages + claim)
-    assert f["ceo"]["value"] == "Dana Ruiz"
-    for c in f["ceo"]["citations"]:
-        assert c["provider"] == "nimble" and "Dana Ruiz" in c["excerpt"]
-    assert f["hq_city"] == {"value": None, "status": "unknown", "citations": []}
+def test_scripted_page_is_read_from_the_render():
+    r = Fake(0, SCRIPTED)
+    out, _ = run(r)
+    assert out["fields"]["hq_city"]["value"] == "Plzen" and out["fields"]["hq_city"]["status"] == "known"
+
+
+class Limited(Exception):
+    pass
+
+
+def limit_first(method, n, monkeypatch):
+    """A router whose first n attempts of every distinct `method` call answer 429."""
+    seen = {}
+
+    class R(Fake):
+        async def guard(self, key):
+            seen.setdefault(key, []).append(time.monotonic())
+            if len(seen[key]) <= n:
+                raise Limited()
+
+        async def search(self, query, **kw):
+            if method == "search":
+                await self.guard(query)
+            return await super().search(query, **kw)
+
+        async def extract(self, urls, **kw):
+            kind = "render" if kw.get("provider_options") else "extract"
+            if method == kind:
+                await self.guard(urls[0])
+            return await super().extract(urls, **kw)
+
+        async def submit_research(self, query, **kw):
+            if method == "research":
+                await self.guard(query)
+            return await super().submit_research(query, **kw)
+
+    real = research.classify
+    monkeypatch.setattr(research, "classify", lambda e: "limited" if isinstance(e, Limited) else real(e))
+    return R(2), seen
+
+
+@pytest.mark.parametrize("method", ["search", "extract", "render", "research"])
+def test_three_429s_then_success(method, monkeypatch):
+    r, seen = limit_first(method, 3, monkeypatch)
+    out, spent = run(r)
+    assert seen and all(len(t) == 4 for t in seen.values())
+    assert all(b - a >= 1.0 for t in seen.values() for a, b in zip(t, t[1:]))
+    assert out["spent_units"] == cost(r.calls) <= 80
+    assert r.calls.count(("search", D)) == 1 and out["fields"]["founded_year"]["value"] == 2014
 
 
 def test_unexpected_search_errors_never_raise():
