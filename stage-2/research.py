@@ -27,9 +27,12 @@ RESULTS_PER_SEARCH = 10
 SEARCH_ROUNDS = 3          # rounds after the first; each round's queries run together
 ROUND_QUERIES = 4
 EXTRACT_CONCURRENCY = 24
-# Later than this, no new batch of other results is started. Live providers are slower: a
-# build does not stop gathering for time in its first 120 s (stage 1 section 8).
+# Later than this, no new batch of other results is started. Off the live provider this
+# protects the 10 s bound, so it holds only while that bound does (stage 1 section 8): every
+# call answered within SLOW_CALL, and waits after a 429 not counted (stage 2, Rate limits).
+# Live providers are slower: a build does not stop gathering for time in its first 120 s.
 UNNAMED_SECONDS = 6
+SLOW_CALL = 1.2            # one second to answer, plus this client's own overhead
 LIVE_GATHER_SECONDS = 120
 ATTEMPTS = 4               # a call answered 429 is made up to this many times
 RATE_WAIT = 1.05           # the same call < 1 s after a 429 is refused again
@@ -186,6 +189,36 @@ class Build:
         self.skipped = set()   # URLs not read because of the units kept back
         self.sem = asyncio.Semaphore(EXTRACT_CONCURRENCY)
         self.searches = 0
+        self.slow = False      # some call took longer than SLOW_CALL to answer
+        self.limit_waits = 0   # calls now waiting to repeat after a 429
+        self.limit_since = 0.0
+        self.limit_time = 0.0  # seconds during which at least one call was so waiting
+
+    async def timed(self, fn):
+        start = time.monotonic()
+        try:
+            return await fn()
+        finally:
+            if time.monotonic() - start > SLOW_CALL:
+                self.slow = True
+
+    async def wait_after_429(self):
+        if not self.limit_waits:
+            self.limit_since = time.monotonic()
+        self.limit_waits += 1
+        try:
+            await asyncio.sleep(RATE_WAIT)
+        finally:
+            self.limit_waits -= 1
+            if not self.limit_waits:
+                self.limit_time += time.monotonic() - self.limit_since
+
+    def may_read_more(self, started):
+        """Whether there is still time to start reading another batch of results."""
+        elapsed = time.monotonic() - started
+        if is_live():
+            return elapsed < LIVE_GATHER_SECONDS
+        return self.slow or elapsed - self.limit_time < UNNAMED_SECONDS
 
     def own(self, url):
         return rules.host_of(url) == self.domain
@@ -204,7 +237,7 @@ class Build:
                 actual = cost  # billed unless an error status says otherwise
                 try:
                     async with gate():
-                        val = await fn()
+                        val = await self.timed(fn)
                     self.any_ok = True
                     return "ok", val
                 except asyncio.CancelledError:
@@ -220,7 +253,7 @@ class Build:
                         limited += 1
                         if limited >= ATTEMPTS:
                             return kind, e
-                        await asyncio.sleep(RATE_WAIT)
+                        await self.wait_after_429()
                     else:
                         refused += 1
                         if refused > retries:
@@ -343,6 +376,9 @@ class Build:
             query, provider="nimble", output_schema=research_schema()), retries=2)
         if out != "ok":
             return
+        poll = getattr(job, "astatus", None)
+        if poll:   # each status request is a call too; the wait for the job is not one
+            job.astatus = lambda: self.timed(poll)
         try:
             resp = await job.aresult(timeout=max(1.0, deadline - time.monotonic()))
         except asyncio.CancelledError:
@@ -400,7 +436,7 @@ class Build:
     def of_company(self, page):
         return page["url"] in self.named or self.mentions(page)
 
-    async def finish(self, stop_reading):
+    async def finish(self, started):
         """Spend what is left. First every page of the company is checked in a browser:
         those that state a value, then script-marked ones, then silent ones (a browser may
         show what the raw text does not). Only then are the other results read, a few at a
@@ -410,7 +446,7 @@ class Build:
         await self.render(self.of_company)
         waiting = sorted((u for u in self.unnamed if u not in self.tasks),
                          key=lambda u: (self.results[u][2], u))
-        while waiting and time.monotonic() < stop_reading:
+        while waiting and self.may_read_more(started):
             room = BUDGET - self.led.total()
             if room < EXTRACT_COST + RENDER_COST:
                 break
@@ -430,7 +466,7 @@ class Build:
             await asyncio.gather(*list(self.tasks.values()))
             await research_task
             await self.read_cited()
-            await self.finish(started + (LIVE_GATHER_SECONDS if is_live() else UNNAMED_SECONDS))
+            await self.finish(started)
         finally:
             for t in [research_task, *self.tasks.values()]:
                 if not t.done():

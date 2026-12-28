@@ -206,3 +206,62 @@ def test_only_mock_mode_stops_reading_for_time(base, read, monkeypatch):
     body = "Kind: news\n\nThe fair ran all week. Acme Robotics is headquartered in Lisbon."
     out, _ = run(Listed({"https://dailynews.test/fair": ("Fair report", body, body)}))
     assert (out["fields"]["hq_city"]["value"] == "Lisbon") is read
+
+
+FAIR = "Kind: news\n\nThe fair ran all week. Acme Robotics is headquartered in Lisbon."
+FAIR_PAGES = {"https://dailynews.test/fair": ("Fair report", FAIR, FAIR)}
+
+
+@pytest.mark.parametrize("method", ["search", "extract", "research", "poll"])
+def test_one_slow_call_lifts_the_time_cutoff(method, monkeypatch):
+    monkeypatch.setenv("NIMBLE_BASE_URL", "http://web:8080/nimble")
+    monkeypatch.setattr(research, "UNNAMED_SECONDS", 0)
+    monkeypatch.setattr(research, "SLOW_CALL", 0.05)
+
+    async def slow(name):
+        if name == method:
+            await asyncio.sleep(0.1)
+
+    class PolledJob(Job):
+        """Waits as the SDK's job does: status requests until it is done."""
+        async def astatus(self):
+            await slow("poll")
+
+        async def aresult(self, timeout=None):
+            await self.astatus()
+            return await super().aresult()
+
+    class R(Listed):
+        async def search(self, query, **kw):
+            await slow("search")
+            return await super().search(query, **kw)
+
+        async def extract(self, urls, **kw):
+            await slow("extract")
+            return await super().extract(urls, **kw)
+
+        async def submit_research(self, query, **kw):
+            await slow("research")
+            return PolledJob()
+
+    out, _ = run(R(FAIR_PAGES))
+    assert out["fields"]["hq_city"]["value"] == "Lisbon"
+
+
+def test_waits_after_a_429_do_not_count_toward_the_time_cutoff(monkeypatch):
+    monkeypatch.setenv("NIMBLE_BASE_URL", "http://web:8080/nimble")
+    monkeypatch.setattr(research, "UNNAMED_SECONDS", 0.2)
+    monkeypatch.setattr(research, "RATE_WAIT", 0.3)
+    real = research.classify
+    monkeypatch.setattr(research, "classify", lambda e: "limited" if isinstance(e, Limited) else real(e))
+    seen = {}
+
+    class R(Listed):
+        async def search(self, query, **kw):
+            seen[query] = seen.get(query, 0) + 1
+            if seen[query] <= 3:
+                raise Limited()
+            return await super().search(query, **kw)
+
+    out, _ = run(R(FAIR_PAGES))
+    assert out["fields"]["hq_city"]["value"] == "Lisbon"
