@@ -37,7 +37,7 @@
 - Why it stays open: `stage-2/` was frozen as `stage-2-final` before the stage 3 spec could be opened, and import may not call a provider.
 - What stage 3 does: rebuilds the last ready build in full, including `true_from` from its kept page texts. Its own list of builds is complete and exported.
 
-B2 also applies to `stage-3/`, which starts from the same gathering code. Its work item used up its rounds in stage 2, so it is carried, not reworked.
+B2 also applies to `stage-3/` and `stage-4/`, which start from the same gathering code. Its work item used up its rounds in stage 2, so it is carried, not reworked. reviewer-2 ran 10 builds at once, 7 times per version, side by side: one build passed 10 s in 6 of 7 runs of stage 3, 3 of 7 of stage 4 W2 and 5 of 7 of stage 4 W3. Stage 4 is not shown to be worse. A batch of 50 against a mock with quick answers ends in 6.1 s (implementer's measurement).
 
 ## B4 Broken Unicode in a request causes 500s in stages 1 and 2
 
@@ -53,4 +53,4 @@ B2 also applies to `stage-3/`, which starts from the same gathering code. Its wo
 - reviewer-2 also reports 500s from broken bytes in an `Idempotency-Key`, and from such text in a reset or an import.
 - Effect: one unauthenticated request can break export. In stages 1 and 2 a restart clears it, because state is only in memory.
 - Why it stays open: both folders are frozen, and the fault was missed in both stage reviews.
-- Stage 3: state now survives a restart, so the damage would too. W2 was rejected for this and is being fixed.
+- Stages 3 and 4 are not affected: stage 3 W2 was rejected for this, and broken Unicode is refused with 422 since `d050f32`.
