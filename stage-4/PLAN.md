@@ -1,157 +1,160 @@
-# Stage 3 plan and requirement ledger
+# Stage 4 plan and requirement ledger
 
-Specs: `challenges/dossier/spec/stage-3.md` on top of `stage-1.md` and `stage-2.md` (kickoff kit). The stage 4 spec is not opened until this folder is final.
-Start: `d0daf73`, a verbatim copy of `stage-2-final`. Work only in `stage-3/`.
+Specs: `challenges/dossier/spec/stage-4.md` on top of `stage-1.md` to `stage-3.md` (kickoff kit). This is the last stage.
+Start: `ee80386`, a verbatim copy of `stage-3-final`. Work only in `stage-4/`.
 
 Status values: `open`, `built` (handed off), `accepted` (reviewer verdict on a SHA), `gap` (see BLOCKERS.md).
 Evidence is filled in from reviewer verdicts only.
 
 ## Decisions (coordinator)
 
-- D1 Stage 2 decisions D1-D7 stay. Nimble only.
-- D2 Each dossier keeps an append-only list of its completed builds, in build order: time, outcome, units and, for a ready build,
-  its candidates, page versions (every page read, including those with no candidates), page texts and research claims.
-  History, `as_of`, `/values` and `learned_at` are answered from it. The export holds all of it, so a later upgrade does not repeat B1 or B3.
-- D3 "Latest" build at or before `as_of` means greatest instant, then last in build order. Page versions are taken in build order.
-- D4 The running build is not in the list until it ends: `as_of` does not count its units.
-- D5 A URL is a page version of a build only when that build was served its text. A failed or empty extract gathers nothing.
-- D6 Several `Effective` lines: the first valid one counts. The date must be four, two and two ASCII digits and a real date.
-- D7 A raw `+` in the `as_of` query value is a plus sign, as the spec's own example URL writes it.
-- D8 Durable store: SQLite (standard library) in a directory of the container's filesystem, no volume. Each write request and each
-  build end is one transaction, committed before the answer is sent. Reads are answered from memory.
-- D9 A build cut off by a stop ends as `failed` at the next start, with its time and the units it had spent; fields stay as they were.
-  It is not run again: that could pass 80 units and send a second bare-domain search for one build.
-- D10 Imported units: a stage 1 or 2 export holds one total per dossier. It belongs to the one kept build. A dossier never built ready keeps
-  the total as earlier spending that every later `as_of` includes.
-- D11 `executives` in an import from stage 1 or 2 is `unknown` even when kept page texts state a title: the spec says so.
-- D12 B2 (time under heavy load) is carried over as a gap. Its work item used its rounds in stage 2, and the dispatch says to move on.
+- D1 Decisions of stages 2 and 3 stay, except D9's units (D9 below). Nimble only.
+- D2 Each lineage header counts by its first valid line. A `Canonical` value is valid when it is an http or https URL whose host is a valid
+  domain after normalisation. Two URLs are the same page's when scheme, normalised host, path and query match; a fragment is ignored.
+- D3 Originals are fetched for pages that hold a candidate, as soon as such a page is read, so chains run beside the searches and do not add
+  steps at the end. An original already held is not fetched again. A fetched original is a gathered page like any other.
+- D4 An original that cannot be had (no page, refused after the retries, or no units left) gives way to its URL's host.
+- D5 A candidate's origin is fixed by the build that gathered it and stored with it.
+- D6 `corroborated_since` is worked out from the list of ready builds in build order, never from clock times, which can repeat or go back.
+  For the two list fields it is the time of the latest, in build order, of the builds at which each current member reached two standing origins.
+- D7 A batch has one shared pool, on top of each build's own 80. Every call reserves from both before it is made. Calls are made while they
+  fit. A call that does not fit while other calls hold reservations waits for them, since a refused call gives its units back.
+- D8 Batch research: with `budget_units` / (number of new dossiers) of 45 or more, builds run as usual. Below that, a build searches and reads
+  first and starts its research run last, if the pool still affords it. 25 units for claims would otherwise starve the pages.
+- D9 Units in flight are stored before a call is sent and turned into spent units, or cleared, when it is answered. A start after a stop counts
+  what was in flight as spent. A call waiting for its turn or waiting to repeat is not in flight.
+- D10 A build cut off by a stop still ends `failed` at the next start, with no further call. The spec allows it, and it cannot pass 80 or the batch budget.
+- D11 A batch build that made no call at all because the pool was empty ends `ready` with every field `unknown`. One that made calls, none of
+  which succeeded, ends `failed`.
+- D12 `domains` that is not an array, or an entry that is not a string: 400 `malformed_request` (stage 1 section 5). `null` counts as missing: 422.
+  `budget_units` of any wrong type is 422, `200.0` included.
+- D13 `POST /batches` answers 202 also when no build is started; its `state` is then `done`. A batch waits only for builds it started itself.
+- D14 The export holds batches. One taken while a batch runs holds it as `done`, without the spending of builds still running, as their dossiers do.
+- D15 B2 stays a known gap. A batch of 50 must still finish well with quick answers from the mock, and its time is measured.
 
 ## Work items
 
-- **W1 Times, executives, history, feed, as_of, values** (API): R1-R56.
-- **W2 Upgrades and restarts**: R57-R81.
-- **W3 Executives on the screens**: R82-R85.
+- **W1 Lineage, own pages, origins, corroboration, investors**: R1-R39.
+- **W2 Batches, provider failure, spending across restarts**: R40-R69.
+- **W3 Upgrades, export, screens, RUN.md**: R70-R82.
 - **W4 Stage audit**: reviewer runs the whole stage on one SHA; fixes go to the implementer.
 
 ## Ledger
 
-### Two times per value (W1)
+### Lineage and kinds (W1)
 | # | Requirement | Owner | Status | Evidence |
 |---|---|---|---|---|
-| R1 | A page's `true_from` is its valid `Effective: YYYY-MM-DD` header date | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R2 | No valid `Effective`: the UTC date of `published_at`; neither: null | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R3 | Every candidate carries `true_from` and `learned_at`; `retrieved_at` keeps its stage 2 meaning | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R4 | Candidate `learned_at`: time of the first build that gathered the same field, value, URL and provider | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R5 | Each field carries the selected value's `true_from` (the selected candidate's) and `learned_at`; both null when `unknown` | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R6 | Selected value's `learned_at`: time of the build that made it selected; a value that returns after another gets the later build's time | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R7 | In an `as_of` answer both describe the snapshot and use no later history | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R8 | The stage 2 selection rule is unchanged | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R1 | `Registrant`, `Canonical` host and `First-Published-By` are normalised as domains | implementer | open | |
+| R2 | No valid `Registrant`: the page's own host, normalised | implementer | open | |
+| R3 | Kind `own` only when the registrant is the company's domain, also when the page states no kind | implementer | open | |
+| R4 | Any other page stating `Kind: own` ranks and reports as `aggregator` | implementer | open | |
+| R5 | Lookalike: states `Kind: own`, registrant is not its own host | implementer | open | |
+| R6 | Origin rule 1: `First-Published-By` | implementer | open | |
+| R7 | Rule 2: `Canonical` to another URL gives the original's origin, by the same rules | implementer | open | |
+| R8 | Rule 3: a lookalike's origin is the company's domain; rule 4: the registrant | implementer | open | |
+| R9 | Each original rule 2 needs is obtained from a provider | implementer | open | |
+| R10 | At most three `Canonical` URLs in a row; a fourth, or a URL with no page, gives its host; cycles end | implementer | open | |
+| R11 | Candidates carry `origin` | implementer | open | |
 
-### Executives (W1)
+### Corroboration (W1)
 | # | Requirement | Owner | Status | Evidence |
 |---|---|---|---|---|
-| R9 | `fields` has `executives` seventh, after the six, in every response that lists fields | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R10 | The research query and schema still name the six fields only; a research claim is never an `executives` candidate | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R11 | Value: array of `{title, name}` in the order cfo, coo, cto, for titles with a selected person; none: null and `unknown` | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R12 | Statement phrases per title: the full title and its abbreviation; format, normalisation and the rest of Appendix A as for `ceo`, the title's phrases in place of the `ceo` ones | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R13 | A candidate carries `title` and `value` (the name) | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R14 | The selection rule runs per title; `selected` true on the top candidate of each title | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R15 | `candidates` by title order, then rank | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R16 | `citations`: per member in order, every candidate with that title and name, in rank order | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R17 | `status`: `contested` when some title has two or more names, `known` otherwise, `unknown` when null | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R18 | Candidate `learned_at` keyed by title, name, URL and provider | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R19 | Field `true_from`: latest of the members', null when any member's is null | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R20 | Pages that state only a title are gathered and rendered like pages that state one of the six | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R12 | `origins`: distinct origins of the candidates with the selected value, ascending; `[]` when `unknown` | implementer | open | |
+| R13 | `corroborated`: two or more `origins` | implementer | open | |
+| R14 | `corroborated_since`: time of the earliest ready build after which the selected value has had two standing origins, or null | implementer | open | |
+| R15 | Standing origins build up over ready builds since the value was last selected and are not lost when a later build misses them | implementer | open | |
+| R16 | A new selected value starts with none, also when it returns after another | implementer | open | |
+| R17 | List fields: `origins` over all members; `corroborated` when every member has two; false when `unknown` | implementer | open | |
+| R18 | List fields: `corroborated_since` by member, each counted from the build that last made it a member | implementer | open | |
+| R19 | The three keys follow the field's other keys on all eight fields, in `as_of` answers as of that build | implementer | open | |
 
-### Changes and corrections (W1)
+### Investors (W1)
 | # | Requirement | Owner | Status | Evidence |
 |---|---|---|---|---|
-| R21 | One history entry and one feed entry per field whose selected value differs after a ready build | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R22 | `correction`: both values not null and the new `true_from` on or before the earlier; every other difference is `change`, including any null `true_from` | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R23 | First ready build of a dossier: `initial` in history, nothing in the feed | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R24 | A field `unknown` after the first ready build gets a `change` when a value first appears | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R25 | The same selected value adds nothing, even when candidates, citations or `true_from` differ | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R26 | A `failed` build adds nothing | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R27 | `executives` entries typed by title: `correction` only when every differing title has a member on both sides, both `true_from` not null, new on or before earlier | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R28 | Concurrent refreshes run one build and add each entry once | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R20 | Eighth field, after `executives`, in every response that lists fields; numbered last in the feed | implementer | open | |
+| R21 | Statement phrases; rules 1 to 4 of A.2, negations included | implementer | open | |
+| R22 | Company name and statement phrases are taken out and separate the words around them | implementer | open | |
+| R23 | Longest runs of two or more capitalised words ending in one of the seven last words are names | implementer | open | |
+| R24 | With an amount in the excerpt, the run directly after `led by` or `backed by` is a name whatever its length and ending | implementer | open | |
+| R25 | An excerpt supports each name it contains; names stay as written | implementer | open | |
+| R26 | Never a candidate from a research claim; the research query and schema still name the six fields | implementer | open | |
+| R27 | Member: one candidate of kind `own` or `filing`, or two distinct origins | implementer | open | |
+| R28 | Value: members' names by code point, or null; `known` with a member, else `unknown`, never `contested` | implementer | open | |
+| R29 | `selected` on every member's candidates; non-members stay listed, also when the field is `unknown` | implementer | open | |
+| R30 | `candidates` in rank order; `citations` by member, then rank | implementer | open | |
+| R31 | Member `true_from`: earliest non-null; field: latest of the members', null if any is null | implementer | open | |
+| R32 | `/values` decides membership from the candidates at `true_at` | implementer | open | |
+| R33 | Entry type by name: `correction` when every name in exactly one value was added on or before the earlier `true_from`, else `change` | implementer | open | |
+| R34 | A removed name, a null date or an earlier null value makes it a `change` | implementer | open | |
+| R35 | The searches find pages that name investors | implementer | open | |
 
-### `?as_of=` (W1)
+### Carried rules (W1)
 | # | Requirement | Owner | Status | Evidence |
 |---|---|---|---|---|
-| R29 | Fields, candidates and `researched_at` of the latest ready build at or before `as_of`; `state` is `ready` | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R30 | `spent_units`: total of the builds, failed ones too, at or before `as_of` | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R31 | Several ready builds at one instant: the last in build order, whatever the offsets | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R32 | No RFC 3339 timestamp with offset: 422 `validation_failed` | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R33 | No ready build at or before `as_of`, or no dossier: 404 `not_found` | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R34 | Without `as_of` the answer is unchanged apart from the new keys | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R36 | A build still spends at most 80, originals included | implementer | open | |
+| R37 | Builds still end within 10 s when calls answer within a second, chains of three originals included | implementer | open | |
+| R38 | Selection, history, feed and `as_of` for the first seven fields change only through R3 and R4 | implementer | open | |
+| R39 | All stage 1 to 3 checks still pass | implementer | open | |
 
-### `/values` (W1)
+### Batches (W2)
 | # | Requirement | Owner | Status | Evidence |
 |---|---|---|---|---|
-| R35 | A version is one ready build's candidates and `true_from` for one URL; known versions are those of ready builds at or before `as_of`, in build order | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R36 | A later version replaces earlier ones of its URL whose `true_from` is on or after its own | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R37 | The latest earlier version not replaced stops holding on the later one's `true_from` | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R38 | A null `true_from` holds on no date and replaces every earlier version of its URL | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R39 | A version with no candidates replaces and ends earlier ones the same way | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R40 | Values chosen by the stage 2 rule from the candidates holding at `true_at`; `true_from` of the chosen one; citations of all candidates at `true_at` with that value | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R41 | `executives` chosen per title from the candidates at `true_at` | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R42 | No candidate: value null, `true_from` null, citations empty | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R43 | Body has `domain`, `true_at`, `as_of` and `fields`; `as_of` defaults to the service clock | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R44 | `true_at` missing or not a real `YYYY-MM-DD` date, or bad `as_of`: 422; no dossier or no ready build by `as_of`: 404 | implementer | accepted | W1 ACCEPT @ 00e3a96 |
+| R40 | `POST /batches` needs a token and an `Idempotency-Key`; stage 1 section 7 applies in full | implementer | open | |
+| R41 | 202 with `batch_id`, `state`, `budget_units`, `spent_units`, `dossiers` | implementer | open | |
+| R42 | 422 for `domains` missing, empty, over 50, invalid or repeated after normalisation | implementer | open | |
+| R43 | 422 for `budget_units` missing, not an integer of any JSON type, below 1 or above 100000 | implementer | open | |
+| R44 | A refused request creates nothing and leaves its key free | implementer | open | |
+| R45 | `dossiers` in the order given, normalised, each with its dossier's state | implementer | open | |
+| R46 | A new domain gets a dossier and its first build; an existing one costs nothing and is not researched | implementer | open | |
+| R47 | Overlapping requests create one dossier and one build per domain | implementer | open | |
+| R48 | `spent_units` is the cost of the batch's calls, at most `budget_units` at every moment | implementer | open | |
+| R49 | Each build at most 80; its cost also counts in its dossier | implementer | open | |
+| R50 | When the budget is out, no more calls; the rest complete with what they hold | implementer | open | |
+| R51 | `GET /batches/{id}`: same shape; `running` while one of its builds runs, then `done` | implementer | open | |
+| R52 | Unknown id or another user's batch: 404 `not_found` | implementer | open | |
+| R53 | Reset clears batches | implementer | open | |
+| R54 | 50 companies in one batch complete; the service keeps answering meanwhile | implementer | open | |
 
-### `/history` and `/changes` (W1)
+### Provider failure (W2)
 | # | Requirement | Owner | Status | Evidence |
 |---|---|---|---|---|
-| R45 | History holds all seven fields, each list oldest first; `[]` when none | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R46 | Entry: `type`, `value`, `true_from`, `learned_at`, `citations` of the value it records; null value: null `true_from`, no citations | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R47 | History of an unknown domain: 404 | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R48 | Feed holds every `change` and `correction` of every dossier, no `initial` | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R49 | `seq` positive, unique, growing; one build's entries in the order of the six fields, then `executives` | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R50 | Entry: `seq`, `domain`, `field`, `type`, `from`, `to`, the new value's `true_from`, `learned_at` of the build | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R51 | `since` integer 0 or more, default 0, exclusive; ascending `seq` | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R52 | `limit` 1 to 200, default 50; `has_more` when entries exist beyond the last one returned; bad values 422 | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R53 | Bearer token needed on all new routes, as on the others | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R54 | The new routes answer JSON whatever `Accept` says | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R55 | Reads during builds equal some one-at-a-time order | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-| R56 | Build budget, one bare-domain search, 429 handling and time rules of stages 1 and 2 still hold | implementer | accepted | W1 ACCEPT @ 00e3a96 |
-
-### Upgrades (W2)
-| # | Requirement | Owner | Status | Evidence |
-|---|---|---|---|---|
-| R57 | Stage 1 and stage 2 exports are accepted; tokens, dossiers and idempotent replies survive | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
-| R58 | One `initial` entry per imported field with a value, `learned_at` = `researched_at`; feed empty | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
-| R59 | Entry `true_from` null unless the export records the dates that give it | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
-| R60 | First build after import is compared with the imported values | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
-| R61 | Stage 1 import: one ready build at `researched_at`, one version per candidate URL, candidate `learned_at` = `retrieved_at` | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
-| R62 | `as_of` before `researched_at`: 404; `researched_at` null: 404 until a build completes | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
-| R63 | Stage 2 import: every build the stage 2 service made is kept, with time, outcome and spending | implementer | gap | only the last ready build can be kept; BLOCKERS.md B3 |
-| R64 | Stage 2 import: each kept ready build has its candidates and one version per gathered URL, `true_from` from the kept page text | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
-| R65 | Stage 2 state that was itself imported from stage 1 counts as one ready build at `researched_at` | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
-| R66 | `executives` `unknown` in imported state and kept builds, no history; a later value is `change`, or `initial` on the dossier's first ready build | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
-| R67 | Stage 3 export and import keep history, feed, `seq`, builds, `as_of` and `/values` unchanged | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
-| R68 | Import makes no provider call, is atomic and rejects bad state with 422, unchanged; import and export leave the clock alone | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
-| R69 | An export during a build holds the state before it | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R55 | Other providers failing changes nothing while `nimble` answers | implementer | open | |
+| R56 | All research runs failing: `ready`, with what search and extract support | implementer | open | |
+| R57 | Every call failing: `failed` within 10 s, in a batch too; fields unchanged | implementer | open | |
+| R58 | A refused call costs nothing | implementer | open | |
+| R59 | Failures in passing (some 5xx or 429, then answers) do not lose evidence | implementer | open | |
 
 ### Restarts (W2)
 | # | Requirement | Owner | Status | Evidence |
 |---|---|---|---|---|
-| R70 | State survives an abrupt stop and start of the container on its own filesystem | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
-| R71 | Passwords and bearer tokens still work | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
-| R72 | Every dossier read, `as_of`, `/values`, `/history` and `GET /dossiers` answer as before | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
-| R73 | Feed identical; later entries get larger `seq` | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
-| R74 | Idempotent replays answer as before | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
-| R75 | The clock reads what it read, set or following the system | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
-| R76 | Nothing answered with success is lost, however soon the stop follows | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
-| R77 | Reset and import replace the stored state too: nothing older comes back after a restart | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
-| R78 | A build cut off by the stop does not leave the dossier `building` | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
-| R79 | Healthy within 60 s of the start, with stored state | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
-| R80 | The image runs with only `-e PORT` and a port mapping | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
-| R81 | RUN.md covers stage 3 and where state lives | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R60 | Batches at rest answer as before the stop; ids are not reused | implementer | open | |
+| R61 | With builds running at the stop, everything else still answers as before | implementer | open | |
+| R62 | Each cut-off build ends `ready` or `failed` within 10 s of health; `failed` leaves the fields | implementer | open | |
+| R63 | At most 80 per build and `budget_units` per batch across the stop | implementer | open | |
+| R64 | Every billed unit is counted in the dossier, in-flight calls included | implementer | open | |
+| R65 | And in the batch | implementer | open | |
+| R66 | Only units in flight at the stop may be counted without a bill | implementer | open | |
+| R67 | A refresh after the restart starts a new build | implementer | open | |
+| R68 | A second stop changes no total | implementer | open | |
+| R69 | The batch of a cut-off build ends `done` | implementer | open | |
 
-### Screens (W3)
+### Upgrades and export (W3)
 | # | Requirement | Owner | Status | Evidence |
 |---|---|---|---|---|
-| R82 | `executives` takes no stage 2 `data-testid`; the screens' counts and `/contested` stay on the six fields | implementer | accepted | W3 ACCEPT, STAGE 3 PASS @ d050f32 |
-| R83 | The dossier screen shows the executives with other markup, readable at 375 px | implementer | accepted | W3 ACCEPT, STAGE 3 PASS @ d050f32 |
-| R84 | All stage 2 screen requirements still hold | implementer | accepted | W3 ACCEPT, STAGE 3 PASS @ d050f32 |
-| R85 | An imported dossier with `executives` unknown shows without error | implementer | accepted | W3 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R70 | Exports of stages 1, 2 and 3 are accepted, with dossiers, candidates, history, feed and replies | implementer | open | |
+| R71 | Kept stage 3 builds answer `as_of` and `/values` as stage 3 did, plus the new keys | implementer | open | |
+| R72 | Imported candidates without an origin take their URL's host | implementer | open | |
+| R73 | Imported candidates count as gathered at `researched_at`; those of a stage 3 build at its time | implementer | open | |
+| R74 | `investors` is `unknown`, without candidates or history, in the state and in every kept build | implementer | open | |
+| R75 | The first later value is a `change`, or `initial` on the dossier's first ready build | implementer | open | |
+| R76 | A stage 4 export round-trips, batches included; damaged state is 422 and changes nothing | implementer | open | |
+| R77 | An export during a batch holds the state before its running builds | implementer | open | |
+| R78 | An import makes no provider call | implementer | open | |
+
+### Screens and delivery (W3)
+| # | Requirement | Owner | Status | Evidence |
+|---|---|---|---|---|
+| R79 | Investors are shown as executives are, with none of the stage 2 test ids, readable at 375 px | implementer | open | |
+| R80 | `/contested` and the counts stay on the six fields | implementer | open | |
+| R81 | All stage 2 and 3 screen requirements still hold | implementer | open | |
+| R82 | RUN.md covers stage 4 | implementer | open | |
