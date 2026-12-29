@@ -189,6 +189,9 @@ class Build:
         self.tried_render = set()
         self.skipped = set()   # URLs not read because of the units kept back
         self.sem = asyncio.Semaphore(EXTRACT_CONCURRENCY)
+        self.reading = {}      # page key -> the task reading that page
+        self.held = {}         # page key -> the URL it is held under
+        self.traces = []       # tasks following Canonical lines to originals
         self.searches = 0
         self.slow = False      # some call took longer than SLOW_CALL to answer
         self.limit_waits = 0   # calls now waiting to repeat after a 429
@@ -275,7 +278,7 @@ class Build:
                 f"{d} headquartered head office based in",
                 f"{d} founded established incorporated year",
                 f"{d} employs employees staff headcount",
-                f"{d} raised funding investment",
+                f"{d} raised funding investment investors led backed participated",
                 f"{d} legal name registered company",
                 f"{d} CFO COO CTO chief financial operating technology officer"]
 
@@ -351,7 +354,11 @@ class Build:
     def read(self, url, keep):
         task = self.tasks.get(url)
         if task is None:
-            task = self.tasks[url] = asyncio.ensure_future(self._read(url, keep))
+            key = rules.page_key(url)
+            task = self.reading.get(key)
+            if task is None:
+                task = self.reading[key] = asyncio.ensure_future(self._read(url, keep))
+            self.tasks[url] = task
         return task
 
     async def _read(self, url, keep):
@@ -367,8 +374,43 @@ class Build:
             if docs:
                 self.pages[url] = {"url": url, "provider": "nimble", "rendered": render,
                                    "text": text_of(docs[0].content)}
+                self.held[rules.page_key(url)] = url
+                self.follow(url)
         elif out == "skipped":
             self.skipped.add(url)
+
+    # -- originals ------------------------------------------------------
+    def holds_candidate(self, page):
+        return bool(self.states_something(page))
+
+    def follow(self, url):
+        """Fetch the originals a page with candidates needs for its origin, at once, so
+        that the chain runs beside the searches."""
+        page = self.pages[url]
+        if rules.original_url(url, page["text"]) and self.holds_candidate(page):
+            self.traces.append(asyncio.ensure_future(self.trace(url)))
+
+    async def trace(self, url):
+        text = self.pages[url]["text"]
+        for _ in range(rules.MAX_CANONICAL_HOPS):
+            url = rules.original_url(url, text)
+            if url is None:
+                return
+            key = rules.page_key(url)
+            if key not in self.held:
+                self.named.add(url)
+                await asyncio.shield(self.read(url, 0))
+            if key not in self.held:
+                return
+            text = self.pages[self.held[key]]["text"]
+
+    async def settle(self):
+        """Until every read and every chain of originals has ended."""
+        while True:
+            waiting = [t for t in [*self.tasks.values(), *self.traces] if not t.done()]
+            if not waiting:
+                return
+            await asyncio.gather(*waiting)
 
     # -- research run ---------------------------------------------------
     async def research_run(self, deadline):
@@ -408,16 +450,19 @@ class Build:
         urls = list(dict.fromkeys(c["url"] for c in self.claims))
         self.named.update(urls)
         await asyncio.gather(*[self.read(u, 0) for u in urls])
+        await self.settle()
         # pages the reserve stopped get another try: cited ones first, then the rest
         for group in (urls, sorted(self.skipped, key=lambda u: (not self.own(u), u))):
             again = [u for u in group if u in self.skipped]
             self.skipped.difference_update(again)
             await asyncio.gather(*[self.extract(u, self.own(u), 0) for u in again])
+            await self.settle()
 
     # -- rendering ------------------------------------------------------
     def states_something(self, page):
         return bool(support.page_evidence(page["text"], self.domain)
-                    or support.title_evidence(page["text"], self.domain))
+                    or support.title_evidence(page["text"], self.domain)
+                    or support.investor_evidence(page["text"], self.domain))
 
     def mentions(self, page):
         """Whether the page's text names the company at all."""
@@ -437,6 +482,7 @@ class Build:
         chosen = raw[:max(0, (BUDGET - self.led.total()) // RENDER_COST)]
         self.tried_render.update(p["url"] for p in chosen)
         await asyncio.gather(*[self.extract(p["url"], True, 0) for p in chosen])
+        await self.settle()
 
     def of_company(self, page):
         return page["url"] in self.named or self.mentions(page)
@@ -458,6 +504,7 @@ class Build:
             size = room // (EXTRACT_COST + RENDER_COST)
             batch, waiting = waiting[:size], waiting[size:]
             await asyncio.gather(*[self.read(u, 0) for u in batch])
+            await self.settle()
             await self.render(self.of_company)
 
     # -- pipeline -------------------------------------------------------
@@ -468,12 +515,12 @@ class Build:
         await asyncio.sleep(0)
         try:
             await self.discover()
-            await asyncio.gather(*list(self.tasks.values()))
+            await self.settle()
             await research_task
             await self.read_cited()
             await self.finish(started)
         finally:
-            for t in [research_task, *self.tasks.values()]:
+            for t in [research_task, *self.tasks.values(), *self.traces]:
                 if not t.done():
                     t.cancel()
 
@@ -482,6 +529,7 @@ class Build:
         found = rules.candidates_from_pages(pages, self.domain, self.clock_time)
         fields = {f: rules.field_result(found[f]) for f in FIELD_NAMES}
         fields["executives"] = rules.executives_result(found["executives"])
+        fields["investors"] = rules.investors_result(found["investors"])
         # a version of every page served, whether or not it states anything
         versions = [{"url": p["url"], "true_from": rules.true_from(
             p["text"], rules.page_meta(p["text"], p["url"], self.domain)[1])} for p in pages]

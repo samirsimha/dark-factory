@@ -28,6 +28,9 @@ TITLE_PHRASES = {
     "coo": ["chief operating officer", "COO"],
     "cto": ["chief technology officer", "CTO"],
 }
+# stage 4 investors
+INVESTOR_PHRASES = ["investor", "investors", "led by", "backed by", "participated"]
+INVESTOR_ENDINGS = {"Ventures", "Capital", "Partners", "Fund", "Investments", "Holdings", "Equity"}
 NEGATING_PHRASES = ["in talks to", "plans to", "planning to", "wants to", "expects to",
                     "hopes to", "aims to", "seeking", "could", "would", "might", "reportedly",
                     "rumoured", "former", "formerly", "will become", "not"]
@@ -348,6 +351,35 @@ def title_values(sentence, domain):
     return out
 
 
+def investor_names(sentence, domain):
+    """The investor names a sentence supports (stage 4), in the order it writes them."""
+    s = collapse(sentence).strip()
+    if len(split_sentences(s)) != 1:
+        return []
+    if (not _names_company(s, domain) or _has_any(s, NEGATING_PHRASES)
+            or not _has_any(s, INVESTOR_PHRASES)):
+        return []
+    removed = [m.span() for m in _name_matches(s, domain)]
+    for p in INVESTOR_PHRASES:
+        removed += [m.span() for m in _pre(p).finditer(s)]
+    runs = []   # maximal runs of capitalised words joined by single spaces: [start, end, words]
+    for m in _WORD.finditer(s):
+        if not is_cap_word(m.group()) or any(a <= m.start() and m.end() <= b for a, b in removed):
+            continue
+        if runs and s[runs[-1][1]:m.start()] == " ":
+            runs[-1][1] = m.end()
+            runs[-1][2].append(m.group())
+        else:
+            runs.append([m.start(), m.end(), [m.group()]])
+    after = set()
+    if _amounts(s):
+        after = {m.end() + 1 for p in ("led by", "backed by") for m in _pre(p).finditer(s)
+                 if s.startswith(" ", m.end())}
+    names = [s[a:b] for a, b, words in runs
+             if a in after or (len(words) >= 2 and words[-1] in INVESTOR_ENDINGS)]
+    return list(dict.fromkeys(names))
+
+
 def supports(excerpt, field, value, domain):
     if isinstance(value, bool):
         return False
@@ -360,6 +392,12 @@ def supports(excerpt, field, value, domain):
 def title_evidence(text, domain, max_len=500):
     """Every (title, name, excerpt) a sentence of the page's prose supports."""
     return _evidence(text, domain, max_len, title_values)
+
+
+def investor_evidence(text, domain, max_len=500):
+    """Every (name, excerpt) of an investor a sentence of the page's prose supports."""
+    return [(name, ex) for _, name, ex in _evidence(
+        text, domain, max_len, lambda s, d: [(None, n) for n in investor_names(s, d)])]
 
 
 def page_evidence(text, domain, max_len=500):

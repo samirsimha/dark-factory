@@ -6,7 +6,7 @@ import urllib.request
 
 T1, T2, T3 = ("2026-03-01T09:00:00+00:00", "2026-04-15T09:00:00+00:00", "2026-05-20T09:00:00+00:00")
 ADA = {"id": "u1", "email": "ada@example.com", "password": "correct horse", "display_name": "Ada"}
-NAMES = ["legal_name", "hq_city", "ceo", "founded_year", "headcount_range", "funding_total", "executives"]
+NAMES = ["legal_name", "hq_city", "ceo", "founded_year", "headcount_range", "funding_total", "executives", "investors"]
 
 
 def http(base, method, path, body=None, token=None, key=None, headers=None):

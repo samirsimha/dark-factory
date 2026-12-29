@@ -52,7 +52,8 @@ def test_equal_instants_fall_through_to_url():
 
 def test_status_and_citations():
     assert rules.field_result([]) == {"value": None, "status": "unknown", "true_from": None,
-                                       "learned_at": None, "citations": [], "candidates": []}
+                                       "learned_at": None, "citations": [], "candidates": [],
+                                       "origins": [], "corroborated": False, "corroborated_since": None}
     known = rules.field_result([c(), c(url="https://a.test/2", value=" A ")])
     assert known["status"] == "known" and len(known["citations"]) == 2
     many = [c(url=f"https://a.test/{i:02d}") for i in range(14)] + [c("B", kind="news")]
@@ -63,14 +64,26 @@ def test_status_and_citations():
 
 @pytest.mark.parametrize("header,url,kind", [
     ("Kind: filing", "https://x.test", "filing"),
-    ("", "https://acme.test/a", "own"),
-    ("", "https://WWW.Acme.test./a", "own"),
+    # stage 4: the registrant above is x.test, so the company's host alone makes no page own
+    ("", "https://acme.test/a", "aggregator"),
+    ("", "https://WWW.Acme.test./a", "aggregator"),
     ("", "https://blog.acme.test/a", "aggregator"),
-    ("Kind: blog", "https://acme.test/a", "own"),
+    ("Kind: blog", "https://acme.test/a", "aggregator"),
     ("Kind: News", "https://x.test", "aggregator"),
 ])
 def test_kind(header, url, kind):
     text = f"Registrant: x.test\n{header}\n\nBody." if header else "Registrant: x.test\n\nBody."
+    assert rules.page_meta(text, url, D)[0] == kind
+
+
+@pytest.mark.parametrize("text,url,kind", [
+    ("Body.", "https://acme.test/a", "own"),
+    ("Body.", "https://WWW.Acme.test./a", "own"),
+    ("Kind: blog\n\nBody.", "https://acme.test/a", "own"),
+    ("Kind: own\nRegistrant: WWW.Acme.test.\n\nBody.", "https://mirror.test/a", "own"),
+    ("Kind: own\n\nBody.", "https://mirror.test/a", "aggregator"),
+])
+def test_own_needs_the_companys_registrant(text, url, kind):
     assert rules.page_meta(text, url, D)[0] == kind
 
 

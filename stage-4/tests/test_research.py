@@ -134,7 +134,7 @@ def test_unexpected_search_errors_never_raise():
         async def search(self, *a, **k):
             raise RuntimeError("x")
     out, _ = run(Boom())
-    assert set(out["fields"]) == {*research.FIELD_NAMES, "executives"}
+    assert set(out["fields"]) == {*research.FIELD_NAMES, "executives", "investors"}
 
 
 class Listed(Fake):

@@ -35,8 +35,59 @@ def _members(field):
             for c in field["candidates"] if c["selected"]}
 
 
+def _backing(name, field):
+    """{member: the origins the field's candidates give it}. A single-valued field's one
+    member is its value."""
+    value = field["value"]
+    if value is None:
+        return {}
+    if name == "executives":
+        keys = {(m["title"], m["name"]) for m in value}
+        key = lambda c: (c.get("title"), c["value"])
+    else:
+        keys = set(value) if name == "investors" else {value}
+        key = lambda c: c["value"]
+    out = {k: set() for k in keys}
+    for c in field["candidates"]:
+        if key(c) in out:
+            out[key(c)].add(rules.origin_of(c))
+    return out
+
+
+def corroborations(ready):
+    """For each of `ready` (the fields of the ready builds, in build order) {name: when its
+    value got two standing origins, or None}. A member's standing origins are all those any
+    build has given it since it last became a member; clock times are never compared."""
+    state = {}   # (name, member) -> [standing origins, (build index, time) it reached two]
+    out = []
+    for n, (fields, time) in enumerate(ready):
+        since = {}
+        for name, field in fields.items():
+            current = _backing(name, field)
+            for key in [k for k in state if k[0] == name and k[1] not in current]:
+                del state[key]
+            reached = []
+            for member, origins in current.items():
+                standing = state.setdefault((name, member), [set(), None])
+                standing[0] |= origins
+                if standing[1] is None and len(standing[0]) >= 2:
+                    standing[1] = (n, time)
+                reached.append(standing[1])
+            since[name] = max(reached)[1] if reached and None not in reached else None
+        out.append(since)
+    return out
+
+
 def change_type(name, old, new):
     """`correction` or `change`, for two fields whose values differ."""
+    if name == "investors":
+        before, after = set(old["value"] or []), set(new["value"] or [])
+        was = old["true_from"] if old["value"] is not None else None
+        dates = {v: rules.earliest_date([c for c in new["candidates"] if c["value"] == v])
+                 for v in after - before}
+        corrected = not (before - after) and was is not None and all(
+            d is not None and d <= was for d in dates.values())
+        return "correction" if corrected else "change"
     if name == "executives":
         before, after = _members(old), _members(new)
         differing = [t for t in rules.TITLES
@@ -80,6 +131,9 @@ def complete(builds, current, found, time):
         if known:
             new["learned_at"] = time if differs else old["learned_at"]
         fields[name] = new
+    ready = [(b["fields"], b["time"]) for b in builds if b["outcome"] == "ready"]
+    for name, since in corroborations(ready + [(fields, time)])[-1].items():
+        fields[name]["corroborated_since"] = since
     return fields, changes
 
 
@@ -132,7 +186,6 @@ def values_at(builds, true_at):
     found = candidates_at(builds, true_at)
     out = {}
     for name in rules.ALL_FIELDS:
-        rule = rules.executives_result if name == "executives" else rules.field_result
-        f = rule(found[name])
+        f = rules.result(name, found[name])
         out[name] = {"value": f["value"], "true_from": f["true_from"], "citations": f["citations"]}
     return out

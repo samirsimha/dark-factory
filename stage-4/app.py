@@ -837,11 +837,15 @@ def _upgrade_dossier(d, domain):
             else:
                 c["true_from"] = rules.true_from("", c["published_at"]) if pages else None
             c["learned_at"] = c["retrieved_at"]
+            c["origin"] = rules.host_of(c["url"])     # the export records none
             versions.setdefault(c["url"], c["true_from"])
         fields[name] = rules.field_result(cands)
         if fields[name]["value"] is not None:
             fields[name]["learned_at"] = researched_at
     fields["executives"] = rules.unknown_field()
+    fields["investors"] = rules.unknown_field()
+    for name, since in timeline.corroborations([(fields, researched_at)])[0].items():
+        fields[name]["corroborated_since"] = since
     history = blank_history()
     if researched_at is None:    # never built: the next ready build is its first
         return [], history, spent
@@ -856,6 +860,8 @@ def _upgrade_dossier(d, domain):
 def _value_shape(name, v):
     if v is None:
         return True
+    if name == "investors":
+        return isinstance(v, list) and len(v) > 0 and all(isinstance(x, str) for x in v)
     if name != "executives":
         return _value_ok(name, v)
     return (isinstance(v, list) and len(v) > 0
@@ -871,8 +877,9 @@ def _check_field(name, fv):
         _check("true_from" in c and _is_date(c["true_from"]), "candidate true_from")
         _check(_is_time(c.get("learned_at")), "candidate learned_at")
         _check(name != "executives" or c.get("title") in rules.TITLES, "candidate title")
-    rule = rules.executives_result if name == "executives" else rules.field_result
-    want = rule(fv["candidates"])
+    want = rules.result(name, fv["candidates"])
+    want["corroborated_since"] = fv.get("corroborated_since")
+    _check(want["corroborated_since"] is None or _is_time(want["corroborated_since"]), "corroborated_since")
     if want["value"] is not None:
         _check(_is_time(fv.get("learned_at")), "field learned_at")
         want["learned_at"] = fv["learned_at"]

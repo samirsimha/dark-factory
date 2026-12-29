@@ -213,9 +213,13 @@ def observed(token, pages, epoch, domain, start):
     return versions, cost, doc
 
 
+def seven(feed):
+    return [c for c in feed if c["field"] != "investors"]
+
+
 def compare_fields(got, selection, learned, cumulative, label):
     now, cands = selection
-    assert list(got) == NAMES, label
+    assert list(got) == NAMES + ["investors"], label   # investors: test_lineage.py, mock_check.py
     for n in NAMES:
         f = got[n]
         value, since, status = now[n]
@@ -275,6 +279,7 @@ def test_fields_history_and_feed(two_epochs):
         feed += [(d, *c) for c in changes]
     got = call("GET", "/changes?limit=200", token=token)[1]
     assert not got["has_more"]
+    got["changes"] = seven(got["changes"])
     assert [(c["domain"], c["field"], c["type"], c["from"], c["to"], c["true_from"], c["learned_at"])
             for c in got["changes"]] == feed
     assert [c["seq"] for c in got["changes"]] == sorted({c["seq"] for c in got["changes"]})
@@ -294,7 +299,7 @@ def test_values_against_the_literal_rule(two_epochs):
                 s, got = call("GET", f"/dossiers/{d}/values?true_at={date}&as_of={as_of}", token=token)
                 assert s == 200
                 want = literal_values(builds[d][:upto], date)
-                assert {n: (f["value"], f["true_from"]) for n, f in got["fields"].items()} == want, (d, date, as_of)
+                assert {n: (got["fields"][n]["value"], got["fields"][n]["true_from"]) for n in NAMES} == want, (d, date, as_of)
                 for n, f in got["fields"].items():
                     assert bool(f["citations"]) == (f["value"] is not None)
                 checked += 1
@@ -303,7 +308,7 @@ def test_values_against_the_literal_rule(two_epochs):
 
 def test_concurrent_refreshes_add_each_change_once(two_epochs):
     token, domains, _, _ = two_epochs
-    before = call("GET", "/changes?limit=200", token=token)[1]["changes"]
+    before = seven(call("GET", "/changes?limit=200", token=token)[1]["changes"])
     assert call("POST", "/_test/clock", {"now": T3})[0] == 204
     one, rest = domains[0], domains
     mock("POST", "/_mock/reset", {"epoch": 0})
@@ -317,7 +322,7 @@ def test_concurrent_refreshes_add_each_change_once(two_epochs):
         list(pool.map(lambda d: call("POST", f"/dossiers/{d}/refresh", None, token, idem("all-" + d)), rest))
     for d in rest:
         wait_ready(token, d)
-    feed = call("GET", "/changes?limit=200", token=token)[1]["changes"]
+    feed = seven(call("GET", "/changes?limit=200", token=token)[1]["changes"])
     seqs = [c["seq"] for c in feed]
     assert feed[:len(before)] == before and seqs == sorted(set(seqs))
     for d in domains:
@@ -335,4 +340,4 @@ def test_concurrent_refreshes_add_each_change_once(two_epochs):
         if not page["has_more"]:
             break
         since = page["changes"][-1]["seq"]
-    assert paged == feed
+    assert seven(paged) == feed

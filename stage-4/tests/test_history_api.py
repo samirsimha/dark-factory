@@ -32,7 +32,7 @@ def test_as_of():
         assert s == 200 and b["state"] == "ready" and b["researched_at"] == T and b["spent_units"] == 33, q
         f = b["fields"]["ceo"]
         assert (f["value"], f["true_from"], f["learned_at"]) == ("Dana Ruiz", None, T)
-        assert list(b["fields"])[-1] == "executives" and b["fields"]["executives"]["status"] == "unknown"
+        assert list(b["fields"])[-2:] == ["executives", "investors"] and b["fields"]["executives"]["status"] == "unknown"
     assert code(call("GET", "/dossiers/acme.test?as_of=2026-03-01T08:59:59Z", token=t)) == "not_found"
     for q in ("", "x", "2026-03-01", "2026-03-01T09:00:00", "2026-03-01T09:00:00%20Z", "2026-13-01T00:00:00Z"):
         assert code(call("GET", "/dossiers/acme.test?as_of=" + q, token=t)) == "validation_failed", q
@@ -46,7 +46,7 @@ def test_values():
     t = imported()
     s, b = call("GET", f"/dossiers/acme.test/values?true_at=2025-06-01&as_of={T}", token=t)
     assert s == 200 and b["domain"] == "acme.test" and b["true_at"] == "2025-06-01" and b["as_of"] == T
-    assert len(b["fields"]) == 7
+    assert len(b["fields"]) == 8
     assert b["fields"]["ceo"] == {"value": None, "true_from": None, "citations": []}  # undated
     assert call("GET", "/dossiers/acme.test/values?true_at=2025-06-01", token=t)[1]["as_of"] == T
     for q in ("", "?true_at=", "?true_at=2025-6-1", "?true_at=2025-02-30", "?true_at=2025-06-01&as_of=",
@@ -60,7 +60,7 @@ def test_values():
 def test_history_and_changes():
     t = imported()
     s, b = call("GET", "/dossiers/acme.test/history", token=t)
-    assert s == 200 and b["domain"] == "acme.test" and len(b["fields"]) == 7
+    assert s == 200 and b["domain"] == "acme.test" and len(b["fields"]) == 8
     assert b["fields"]["ceo"] == [{"type": "initial", "value": "Dana Ruiz", "true_from": None, "learned_at": T,
                                    "citations": [{"url": "https://a.test/1", "excerpt": "Acme CEO: Dana Ruiz.",
                                                   "provider": "nimble"}]}]
