@@ -118,40 +118,40 @@ Evidence is filled in from reviewer verdicts only.
 ### Upgrades (W2)
 | # | Requirement | Owner | Status | Evidence |
 |---|---|---|---|---|
-| R57 | Stage 1 and stage 2 exports are accepted; tokens, dossiers and idempotent replies survive | implementer | open |  |
-| R58 | One `initial` entry per imported field with a value, `learned_at` = `researched_at`; feed empty | implementer | open |  |
-| R59 | Entry `true_from` null unless the export records the dates that give it | implementer | open |  |
-| R60 | First build after import is compared with the imported values | implementer | open |  |
-| R61 | Stage 1 import: one ready build at `researched_at`, one version per candidate URL, candidate `learned_at` = `retrieved_at` | implementer | open |  |
-| R62 | `as_of` before `researched_at`: 404; `researched_at` null: 404 until a build completes | implementer | open |  |
+| R57 | Stage 1 and stage 2 exports are accepted; tokens, dossiers and idempotent replies survive | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R58 | One `initial` entry per imported field with a value, `learned_at` = `researched_at`; feed empty | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R59 | Entry `true_from` null unless the export records the dates that give it | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R60 | First build after import is compared with the imported values | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R61 | Stage 1 import: one ready build at `researched_at`, one version per candidate URL, candidate `learned_at` = `retrieved_at` | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R62 | `as_of` before `researched_at`: 404; `researched_at` null: 404 until a build completes | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
 | R63 | Stage 2 import: every build the stage 2 service made is kept, with time, outcome and spending | implementer | gap | only the last ready build can be kept; BLOCKERS.md B3 |
-| R64 | Stage 2 import: each kept ready build has its candidates and one version per gathered URL, `true_from` from the kept page text | implementer | open |  |
-| R65 | Stage 2 state that was itself imported from stage 1 counts as one ready build at `researched_at` | implementer | open |  |
-| R66 | `executives` `unknown` in imported state and kept builds, no history; a later value is `change`, or `initial` on the dossier's first ready build | implementer | open |  |
-| R67 | Stage 3 export and import keep history, feed, `seq`, builds, `as_of` and `/values` unchanged | implementer | open |  |
-| R68 | Import makes no provider call, is atomic and rejects bad state with 422, unchanged; import and export leave the clock alone | implementer | open |  |
-| R69 | An export during a build holds the state before it | implementer | open |  |
+| R64 | Stage 2 import: each kept ready build has its candidates and one version per gathered URL, `true_from` from the kept page text | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R65 | Stage 2 state that was itself imported from stage 1 counts as one ready build at `researched_at` | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R66 | `executives` `unknown` in imported state and kept builds, no history; a later value is `change`, or `initial` on the dossier's first ready build | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R67 | Stage 3 export and import keep history, feed, `seq`, builds, `as_of` and `/values` unchanged | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R68 | Import makes no provider call, is atomic and rejects bad state with 422, unchanged; import and export leave the clock alone | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R69 | An export during a build holds the state before it | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
 
 ### Restarts (W2)
 | # | Requirement | Owner | Status | Evidence |
 |---|---|---|---|---|
-| R70 | State survives an abrupt stop and start of the container on its own filesystem | implementer | open |  |
-| R71 | Passwords and bearer tokens still work | implementer | open |  |
-| R72 | Every dossier read, `as_of`, `/values`, `/history` and `GET /dossiers` answer as before | implementer | open |  |
-| R73 | Feed identical; later entries get larger `seq` | implementer | open |  |
-| R74 | Idempotent replays answer as before | implementer | open |  |
-| R75 | The clock reads what it read, set or following the system | implementer | open |  |
-| R76 | Nothing answered with success is lost, however soon the stop follows | implementer | open |  |
-| R77 | Reset and import replace the stored state too: nothing older comes back after a restart | implementer | open |  |
-| R78 | A build cut off by the stop does not leave the dossier `building` | implementer | open |  |
-| R79 | Healthy within 60 s of the start, with stored state | implementer | open |  |
-| R80 | The image runs with only `-e PORT` and a port mapping | implementer | open |  |
-| R81 | RUN.md covers stage 3 and where state lives | implementer | open |  |
+| R70 | State survives an abrupt stop and start of the container on its own filesystem | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R71 | Passwords and bearer tokens still work | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R72 | Every dossier read, `as_of`, `/values`, `/history` and `GET /dossiers` answer as before | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R73 | Feed identical; later entries get larger `seq` | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R74 | Idempotent replays answer as before | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R75 | The clock reads what it read, set or following the system | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R76 | Nothing answered with success is lost, however soon the stop follows | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R77 | Reset and import replace the stored state too: nothing older comes back after a restart | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R78 | A build cut off by the stop does not leave the dossier `building` | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R79 | Healthy within 60 s of the start, with stored state | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R80 | The image runs with only `-e PORT` and a port mapping | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R81 | RUN.md covers stage 3 and where state lives | implementer | accepted | W2 ACCEPT, STAGE 3 PASS @ d050f32 |
 
 ### Screens (W3)
 | # | Requirement | Owner | Status | Evidence |
 |---|---|---|---|---|
-| R82 | `executives` takes no stage 2 `data-testid`; the screens' counts and `/contested` stay on the six fields | implementer | open |  |
-| R83 | The dossier screen shows the executives with other markup, readable at 375 px | implementer | open |  |
-| R84 | All stage 2 screen requirements still hold | implementer | open |  |
-| R85 | An imported dossier with `executives` unknown shows without error | implementer | open |  |
+| R82 | `executives` takes no stage 2 `data-testid`; the screens' counts and `/contested` stay on the six fields | implementer | accepted | W3 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R83 | The dossier screen shows the executives with other markup, readable at 375 px | implementer | accepted | W3 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R84 | All stage 2 screen requirements still hold | implementer | accepted | W3 ACCEPT, STAGE 3 PASS @ d050f32 |
+| R85 | An imported dossier with `executives` unknown shows without error | implementer | accepted | W3 ACCEPT, STAGE 3 PASS @ d050f32 |

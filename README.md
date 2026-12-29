@@ -6,7 +6,7 @@ A coordinator, an implementer and a reviewer, all AI agents, are building it in 
 
 ## What Dossier does
 
-- **Fields:** legal name, headquarters city, chief executive, founding year, headcount range and total funding. Stage 3 adds executives.
+- **Fields:** legal name, headquarters city, chief executive, founding year, headcount range and total funding. Stage 3 adds executives, the history of each field and a feed of changes.
 - **Evidence:** fixed text rules decide whether a sentence supports a value. When sources disagree, the field is marked `contested` and every reported value is kept.
 - **Budget:** one research build spends at most 80 units on searches, page reads and research runs.
 - **Accounts and retries:** sign-up, bearer tokens, and safe repeats of a request whose answer was lost.
@@ -19,18 +19,18 @@ A coordinator, an implementer and a reviewer, all AI agents, are building it in 
 |---|---|---|---|
 | 1 | API, accounts, budget, six cited fields, export and import | Final, `stage-1-final` | 122 passed |
 | 2 | Competing sources, browser-rendered pages, screens | Final, `stage-2-final` | Stage 1: 122 passed. Stage 2: 12 passed |
-| 3 | History, change feed, executives, restarts | In progress | None yet |
-| 4 | Spec not opened yet | Not started | None yet |
+| 3 | History, change feed, executives, restarts | Final, `stage-3-final` | Stage 1: 122 passed. Stage 2: 12 passed. Stage 3: 9 passed |
+| 4 | Work has just begun | In progress | None yet |
 
 The harness ships only part of the full test set, so these results are a guide, not a final grade. The reviewer also writes its own checks from each spec. All testing so far uses a mock web; the live Nimble provider is untested because no API key was available.
 
 ## Run it
 
-This runs stage 2, the latest finished stage:
+This runs stage 3, the latest finished stage:
 
 ```sh
-docker build -t dossier-s2 stage-2
-docker run --rm -e PORT=8000 -p 8000:8000 dossier-s2
+docker build -t dossier-s3 stage-3
+docker run --rm -e PORT=8000 -p 8000:8000 dossier-s3
 ```
 
 Then open http://localhost:8000. Research needs a provider: add `-e NIMBLE_API_KEY=...` to use live Nimble. Never commit a key. Each stage's `RUN.md` has the details.
@@ -44,7 +44,7 @@ Then open http://localhost:8000. Research needs a provider: add `-e NIMBLE_API_K
 5. After three rejections an item goes into `BLOCKERS.md` and the team moves on.
 6. When the reviewer accepts the whole stage, the coordinator tags it, freezes its folder and copies it to start the next one.
 
-Stage 1's four items each needed one round of fixes. In stage 2, the evidence item was rejected three times, a follow-up split from it was rejected once, and the screens were accepted first time. `RUNLOG.md` records every verdict and its reason.
+Stage 1's four items each needed one round of fixes. In stage 2, the evidence item was rejected three times, a follow-up split from it was rejected once, and the screens were accepted first time. In stage 3, one of three items was rejected once. `RUNLOG.md` records every verdict and its reason.
 
 ## Known gaps
 
@@ -59,7 +59,7 @@ Stage 1's four items each needed one round of fixes. In stage 2, the evidence it
 
 | Path | Contents |
 |---|---|
-| `stage-1/`, `stage-2/`, `stage-3/` | A complete copy of the service at each stage, with its tests, plan and run instructions |
+| `stage-1/` to `stage-4/` | A complete copy of the service at each stage, with its tests, plan and run instructions |
 | `mandates/` | The role files for the coordinator, implementer and reviewer |
 | `RUNLOG.md` | Every dispatch, verdict and tag, with times |
 | `BLOCKERS.md` | Known gaps and their evidence |
