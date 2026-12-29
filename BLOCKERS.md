@@ -38,3 +38,19 @@
 - What stage 3 does: rebuilds the last ready build in full, including `true_from` from its kept page texts. Its own list of builds is complete and exported.
 
 B2 also applies to `stage-3/`, which starts from the same gathering code. Its work item used up its rounds in stage 2, so it is carried, not reworked.
+
+## B4 Broken Unicode in a request causes 500s in stages 1 and 2
+
+- Needed: `stage-1.md`, Errors: requests must not produce 5xx responses.
+- Found by reviewer-2 while gating stage 3 W2. Reproduced by coordinator-2 on fresh `stage-1/` and `stage-2/` images, with the same answers on both:
+
+  | Sign-up with a lone surrogate (`\ud800`) in | Answer | `/_test/export` afterwards |
+  |---|---|---|
+  | email | 201 | 500 until a reset or restart |
+  | display name | 500 | 500 until a reset or restart |
+  | password | 500 | 200 |
+
+- reviewer-2 also reports 500s from broken bytes in an `Idempotency-Key`, and from such text in a reset or an import.
+- Effect: one unauthenticated request can break export. In stages 1 and 2 a restart clears it, because state is only in memory.
+- Why it stays open: both folders are frozen, and the fault was missed in both stage reviews.
+- Stage 3: state now survives a restart, so the damage would too. W2 was rejected for this and is being fixed.
