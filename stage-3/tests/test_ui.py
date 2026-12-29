@@ -432,7 +432,7 @@ def import_executives(domain, people):
     state = m.http(BASE, "GET", "/_test/export")[1]
     state["state"].update(dossier_seq=1, feed=[], feed_seq=0, dossiers=[{
         "dossier_id": "d_1", "domain": domain, "state": "ready", "fields": fields, "researched_at": m.FIX["now"],
-        "spent_units": 7, "builds": [build], "history": {n: [] for n in rules.ALL_FIELDS}, "earlier_units": 0}])
+        "spent_units": 7, "evidence": {"pages": [], "claims": []}, "builds": [build], "history": {n: [] for n in rules.ALL_FIELDS}, "earlier_units": 0}])
     assert m.http(BASE, "POST", "/_test/import", state)[0] == 204
 
 
