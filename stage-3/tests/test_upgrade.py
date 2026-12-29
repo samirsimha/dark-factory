@@ -222,6 +222,12 @@ def test_bad_stage3_state_changes_nothing():
         "history citations": lambda s: s["dossiers"][0]["history"]["ceo"][0].update(citations=[1]),
         "earlier_units": lambda s: s["dossiers"][0].update(earlier_units=None),
         "researched_at": lambda s: s["dossiers"][0].update(researched_at=sv.T1),
+        "fields gone": lambda s: s["dossiers"][0].pop("fields"),
+        "fields null": lambda s: s["dossiers"][0].update(fields=None),
+        "fields without ceo": lambda s: s["dossiers"][0]["fields"].pop("ceo"),
+        "fields changed": lambda s: s["dossiers"][0]["fields"]["ceo"].update(value="Someone Else"),
+        "evidence number": lambda s: s["dossiers"][0].update(evidence=5),
+        "evidence changed": lambda s: s["dossiers"][0]["evidence"]["pages"].pop(),
     }
     for name, break_it in breakers.items():
         bad = copy.deepcopy(good)

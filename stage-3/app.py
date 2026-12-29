@@ -919,7 +919,10 @@ def _stage3_dossier(d):
     _check_history(history)
     _check(_is_int(earlier) and earlier >= 0, "earlier_units")
     _check(earlier + sum(b["units"] for b in builds) == d["spent_units"], "units do not add up")
-    _check(current_of(builds)[2] == d.get("researched_at"), "researched_at does not match the builds")
+    fields, evidence, researched_at = current_of(builds)
+    _check(researched_at == d.get("researched_at"), "researched_at does not match the builds")
+    _check(d.get("fields") == fields, "fields do not match the builds")
+    _check(d.get("evidence") == evidence, "evidence does not match the builds")
     return builds, history, earlier
 
 
