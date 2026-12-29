@@ -330,3 +330,35 @@ def test_import_from_stage_3_keeps_every_build():
         status, body = sv.import_(BASE, bad)
         assert (status, body["error"]["code"]) == (422, "validation_failed"), (name, status, body)
     assert sv.export(BASE) == state
+
+
+def places(node, path=()):
+    """The path of every value in a JSON document, one of each shape in a list."""
+    items = node.items() if isinstance(node, dict) else enumerate(node[:2]) if isinstance(node, list) else ()
+    for key, child in items:
+        yield path + (key,)
+        yield from places(child, path + (key,))
+
+
+@needs_mock
+@pytest.mark.parametrize("source", [3, 4])
+def test_a_value_of_the_wrong_type_never_breaks_the_import(source):
+    base = BASE if source == 4 else S3
+    if not base:
+        pytest.skip("needs S3_URL")
+    token = several_builds(base)
+    if source == 4:
+        assert sv.http(BASE, "POST", "/batches", {"domains": DOMAINS[:2], "budget_units": 50}, token, "b")[0] == 202
+    good = sv.export(base)
+    failed = []
+    for path in places(good["state"]):
+        for odd in ({"a": 1}, [{"a": 1}], 7.5):
+            bad = copy.deepcopy(good)
+            node = bad["state"]
+            for key in path[:-1]:
+                node = node[key]
+            node[path[-1]] = odd
+            status = sv.import_(BASE, bad)[0]
+            if status not in (204, 422):
+                failed.append((path, odd, status))
+    assert not failed, (len(failed), failed[:20])

@@ -69,6 +69,8 @@ def served_version(url, text, domain):
                                    if published else None)
     host = url.split("/")[2].removeprefix("www.")
     kind = h.get("Kind") or ("own" if host == domain else "aggregator")
+    if kind == "own" and h.get("Registrant", host).removeprefix("www.") != domain:
+        kind = "aggregator"    # stage 4: only the company's own registrant
     rank = ({"own": 0, "filing": 0, "news": 1, "aggregator": 2}[kind],
             0 if published else 1, -stamp(published).timestamp() if published else 0, url)
     found = {(f, None, v) for f, v, _ in support.page_evidence(text, domain)}
