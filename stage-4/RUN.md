@@ -33,3 +33,13 @@ Upgrades and restarts have their own tests. `tests/test_upgrade.py` also needs `
 stage 3 container), and all services using the one mock web. `tests/test_restart.py` needs
 `RESTART_IMAGE` (the stage 3 image) and `RESTART_NETWORK` (the Docker network on which the mock
 web is named `web`); it runs and removes its own container.
+
+## Batches
+
+`POST /batches {"domains": [...], "budget_units": N}` (1..50 companies, N from 1 to 100000, with an
+`Idempotency-Key`) researches the companies that have no dossier yet under one shared budget, on
+top of the 80 units each build may spend. `GET /batches/{id}` shows progress to its owner.
+
+After a stop, no build stays `building`: what it had out is counted as spent, it ends `failed`
+(it is not run again), and its batch reads `done`.
+`tests/test_batches.py` checks the spending against the mock web's own call log.

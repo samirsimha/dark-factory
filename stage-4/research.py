@@ -81,29 +81,89 @@ def text_of(value):
 
 # ---------------------------------------------------------------- ledger
 
+class Pool:
+    """The budget the builds of one batch share, on top of each build's own."""
+
+    def __init__(self, budget):
+        self.budget = budget
+        self.spent = 0
+        self.reserved = 0
+        self.waiters = []
+
+    async def settled(self):
+        """Until a call holding a reservation has been answered."""
+        waiter = asyncio.get_running_loop().create_future()
+        self.waiters.append(waiter)
+        await waiter
+
+    def wake(self):
+        waiters, self.waiters = self.waiters, []
+        for w in waiters:
+            if not w.done():
+                w.set_result(None)
+
+
 class Ledger:
-    def __init__(self, on_spend):
+    """One build's units. `meter`, when given, is told of each call as it is sent and as it
+    is answered, so that a stop in between loses nothing."""
+
+    def __init__(self, on_spend, meter=None, pool=None):
         self.spent = 0
         self.reserved = 0
         self.on_spend = on_spend
+        self.meter = meter
+        self.pool = pool
 
     def total(self):
         return self.spent + self.reserved
 
-    def reserve(self, cost, keep=0):
-        if self.total() + cost + keep > BUDGET:
-            return False
-        self.reserved += cost
-        return True
+    def room(self):
+        """Units that further calls could still take. What other builds of a batch hold
+        reserved is not subtracted: it may come back."""
+        room = BUDGET - self.total()
+        if self.pool:
+            room = min(room, self.pool.budget - self.pool.spent)
+        return room
+
+    async def reserve(self, cost, keep=0):
+        """Take cost from the build's budget and the batch's, both at once, or from neither.
+        While others hold units of the pool, waits to see how many come back."""
+        while True:
+            if self.total() + cost + keep > BUDGET:
+                return False
+            pool = self.pool
+            if pool is None or pool.spent + pool.reserved + cost <= pool.budget:
+                self.reserved += cost
+                if pool:
+                    pool.reserved += cost
+                return True
+            if not pool.reserved:
+                return False
+            await pool.settled()
+
+    def _tell(self, fn, *args):
+        try:
+            fn(*args)
+        except Exception:
+            pass
+
+    def sent(self, cost):
+        if self.meter:
+            self._tell(self.meter.sent, cost)
+
+    def answered(self, cost, billed):
+        if self.meter:
+            self._tell(self.meter.answered, cost, billed)
+        elif billed and self.on_spend:
+            self._tell(self.on_spend, billed)
 
     def settle(self, reserved, actual):
         self.reserved -= reserved
         self.spent += actual
-        if actual and self.on_spend:
-            try:
-                self.on_spend(actual)
-            except Exception:
-                pass
+        if self.pool:
+            self.pool.reserved -= reserved
+            self.pool.spent += actual
+            self.pool.wake()
 
 
 # ---------------------------------------------------------------- router
@@ -173,11 +233,15 @@ def title_words(title, skip):
 # ---------------------------------------------------------------- build
 
 class Build:
-    def __init__(self, domain, clock_time, on_spend, router=None):
+    def __init__(self, domain, clock_time, on_spend, router=None, meter=None, pool=None,
+                 research_last=False):
         self.domain = domain
         self.clock_time = clock_time
         self.name = domain.split(".")[0].replace("-", " ")
-        self.led = Ledger(on_spend)
+        self.led = Ledger(on_spend, meter, pool)
+        self.pool = pool
+        self.research_last = research_last
+        self.made = 0          # calls sent
         self.router = router or get_router()
         self.any_ok = False
         self.pages = {}        # url -> {"url", "provider", "rendered", "text"}
@@ -232,38 +296,49 @@ class Build:
         """Reserve cost, run fn(), retry refusals, account. Returns (outcome, value):
         outcome in ok | refused | limited | lost | nopage | skipped. A 429 is repeated after
         a second, up to ATTEMPTS calls; other error statuses `retries` times."""
-        if not self.led.reserve(cost, keep):
+        if not await self.led.reserve(cost, keep):
             return "skipped", None
-        actual = 0
+        actual = 0      # units billed so far
+        flying = False
         try:
             limited = refused = 0
             while True:
-                actual = cost  # billed unless an error status says otherwise
-                try:
-                    async with gate():
+                error = None
+                async with gate():
+                    self.led.sent(cost)
+                    flying = True
+                    self.made += 1
+                    actual = cost  # billed unless an error status says otherwise
+                    try:
                         val = await self.timed(fn)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as e:
+                        error, kind = e, classify(e)
+                if error is not None and kind in ("limited", "refused"):
+                    actual = 0
+                self.led.answered(cost, actual)
+                flying = False
+                if error is None:
                     self.any_ok = True
                     return "ok", val
-                except asyncio.CancelledError:
-                    raise
-                except Exception as e:
-                    kind = classify(e)
-                    if kind == "nopage":
-                        self.any_ok = True
-                    if kind not in ("limited", "refused"):
-                        return kind, e
-                    actual = 0
-                    if kind == "limited":
-                        limited += 1
-                        if limited >= ATTEMPTS:
-                            return kind, e
-                        await self.wait_after_429()
-                    else:
-                        refused += 1
-                        if refused > retries:
-                            return kind, e
-                        await asyncio.sleep(RETRY_WAIT)
+                if kind == "nopage":
+                    self.any_ok = True
+                if kind not in ("limited", "refused"):
+                    return kind, error
+                if kind == "limited":
+                    limited += 1
+                    if limited >= ATTEMPTS:
+                        return kind, error
+                    await self.wait_after_429()
+                else:
+                    refused += 1
+                    if refused > retries:
+                        return kind, error
+                    await asyncio.sleep(RETRY_WAIT)
         finally:
+            if flying:  # cut off while the call was out
+                self.led.answered(cost, actual)
             self.led.settle(cost, actual)
 
     # -- searches -------------------------------------------------------
@@ -479,7 +554,7 @@ class Build:
                  "kind": kind, "published_at": published}))
         raw = sorted((p for p in self.pages.values()
                       if not p["rendered"] and p["url"] not in self.tried_render and wanted(p)), key=key)
-        chosen = raw[:max(0, (BUDGET - self.led.total()) // RENDER_COST)]
+        chosen = raw[:max(0, self.led.room() // RENDER_COST)]
         self.tried_render.update(p["url"] for p in chosen)
         await asyncio.gather(*[self.extract(p["url"], True, 0) for p in chosen])
         await self.settle()
@@ -498,7 +573,7 @@ class Build:
         waiting = sorted((u for u in self.unnamed if u not in self.tasks),
                          key=lambda u: (self.results[u][2], u))
         while waiting and self.may_read_more(started):
-            room = BUDGET - self.led.total()
+            room = self.led.room()
             if room < EXTRACT_COST + RENDER_COST:
                 break
             size = room // (EXTRACT_COST + RENDER_COST)
@@ -510,17 +585,25 @@ class Build:
     # -- pipeline -------------------------------------------------------
     async def run(self, deadline):
         started = time.monotonic()
-        # research is reserved first so searches and extracts can never starve it
-        research_task = asyncio.ensure_future(self.research_run(deadline))
-        await asyncio.sleep(0)
+        # research is reserved first so searches and extracts can never starve it; but where a
+        # batch cannot afford it for every company, the cheap calls go first
+        research_task = None
+        if not self.research_last:
+            research_task = asyncio.ensure_future(self.research_run(deadline))
+            await asyncio.sleep(0)
         try:
             await self.discover()
             await self.settle()
+            if research_task is None:
+                await self.finish(started)
+                research_task = asyncio.ensure_future(self.research_run(deadline))
             await research_task
             await self.read_cited()
             await self.finish(started)
         finally:
             for t in [research_task, *self.tasks.values(), *self.traces]:
+                if t is None:
+                    continue
                 if not t.done():
                     t.cancel()
 
@@ -535,11 +618,14 @@ class Build:
             p["text"], rules.page_meta(p["text"], p["url"], self.domain)[1])} for p in pages]
         return {"fields": fields, "versions": versions,
                 "evidence": {"pages": pages, "claims": self.claims},
-                "spent_units": self.led.spent, "any_call_succeeded": self.any_ok}
+                "spent_units": self.led.spent,
+                # a company the batch had no units left for is ready with nothing known
+                "any_call_succeeded": self.any_ok or (self.pool is not None and not self.made)}
 
 
-async def research(domain, clock_time, on_spend=None, router=None):
-    b = Build(domain, clock_time, on_spend, router)
+async def research(domain, clock_time, on_spend=None, router=None, meter=None, pool=None,
+                   research_last=False):
+    b = Build(domain, clock_time, on_spend, router, meter, pool, research_last)
     hard_stop = 280.0
     deadline = time.monotonic() + hard_stop
     try:

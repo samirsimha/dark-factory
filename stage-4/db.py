@@ -11,11 +11,11 @@ import os
 import sqlite3
 from contextlib import contextmanager
 
-_TABLES = ("kv", "users", "tokens", "idem", "dossiers", "builds", "history", "feed")
+_TABLES = ("kv", "users", "tokens", "idem", "dossiers", "builds", "history", "feed", "batches")
 
 # the parts of a dossier that change; its builds and history are rows of their own
 _META = ("dossier_id", "domain", "state", "last_state", "researched_at", "spent_units",
-         "pre_spent", "building", "build_time", "earlier_units")
+         "pre_spent", "building", "build_time", "earlier_units", "in_flight")
 
 
 def _j(v):
@@ -28,7 +28,7 @@ class Db:
         self.conn = sqlite3.connect(os.path.join(directory, "state.db"), isolation_level=None)
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA synchronous=NORMAL")
-        for name in ("kv", "users", "tokens", "idem", "dossiers"):
+        for name in ("kv", "users", "tokens", "idem", "dossiers", "batches"):
             self.conn.execute(f"CREATE TABLE IF NOT EXISTS {name} (k TEXT PRIMARY KEY, v TEXT NOT NULL)")
         for name in ("builds", "history", "feed"):   # append only, read back in order
             self.conn.execute(f"CREATE TABLE IF NOT EXISTS {name} (n INTEGER PRIMARY KEY, v TEXT NOT NULL)")
@@ -65,6 +65,9 @@ class Db:
     def put_dossier(self, dossier):
         self._put("dossiers", dossier["domain"], {k: dossier.get(k) for k in _META})
 
+    def put_batch(self, batch):
+        self._put("batches", batch["batch_id"], batch)
+
     def add_build(self, domain, build):
         self._append("builds", [domain, build])
 
@@ -94,4 +97,5 @@ class Db:
             "builds": [v for _, v in self._rows("builds")],
             "history": [v for _, v in self._rows("history")],
             "feed": [v for _, v in self._rows("feed")],
+            "batches": [v for _, v in self._rows("batches")],
         }

@@ -173,6 +173,8 @@ class Store:
         self.dossiers = {}           # domain -> dossier dict
         self.idem = {}               # (user,method,path,key) -> record
         self.dossier_seq = 0
+        self.batches = {}            # batch id -> batch dict
+        self.batch_seq = 0
         self.feed = []               # change and correction entries, seq ascending
         self.feed_seq = 0
         self.generation = 0
@@ -216,6 +218,7 @@ def replace_state(users, tokens, idem, dossiers, seq, feed, feed_seq, clock):
         DB.put_value("clock", clock.isoformat() if clock else None)
         DB.put_value("dossier_seq", seq)
         DB.put_value("feed_seq", feed_seq)
+        DB.put_value("batch_seq", 0)
         for u in users.values():
             DB.put_user(u)
         for token, uid in tokens.items():
@@ -237,6 +240,7 @@ def replace_state(users, tokens, idem, dossiers, seq, feed, feed_seq, clock):
     S.emails = {u["email"].lower(): u["id"] for u in users.values()}
     S.tokens, S.idem, S.dossiers = tokens, idem, dossiers
     S.dossier_seq, S.feed, S.feed_seq = seq, feed, feed_seq
+    S.batches, S.batch_seq = {}, 0
 
 
 def current_of(builds):
@@ -259,6 +263,12 @@ def load_state():
     S.emails = {u["email"].lower(): u["id"] for u in data["users"]}
     S.tokens, S.idem, S.feed = data["tokens"], data["idem"], data["feed"]
     S.dossiers = {}
+    S.batch_seq = values.get("batch_seq", 0)
+    S.batches = {b["batch_id"]: b for b in data["batches"]}
+    for batch in S.batches.values():
+        if batch["pending"] or batch["in_flight"]:   # what was out when it stopped counts
+            batch["spent_units"] += batch["in_flight"]
+            batch.update(in_flight=0, pending=[])
     builds, history = {}, {}
     for domain, build in data["builds"]:
         builds.setdefault(domain, []).append(build)
@@ -269,7 +279,9 @@ def load_state():
         d["builds"] = builds.get(domain, [])
         d["history"] = history.get(domain) or blank_history()
         cut_off = None
+        flight, d["in_flight"] = d.get("in_flight") or 0, 0
         if d["building"]:
+            d["spent_units"] += flight
             cut_off = {"time": d["build_time"], "outcome": "failed",
                        "units": d["spent_units"] - d["pre_spent"]}
             d["builds"].append(cut_off)
@@ -280,47 +292,74 @@ def load_state():
             with DB.tx():
                 DB.add_build(domain, cut_off)
                 DB.put_dossier(d)
+    # after the dossiers: each of the two is correct by itself if the service stops between
+    with DB.tx():
+        for batch in S.batches.values():
+            DB.put_batch(batch)
 
 
 # ---------------------------------------------------------------- builds
 
-def start_build(dossier):
+class Meter:
+    """Stores a build's calls, on the dossier and on its batch, as they are made."""
+
+    def __init__(self, gen, dossier, batch):
+        self.gen, self.dossier, self.batch = gen, dossier, batch
+
+    def _add(self, flight, billed):
+        d = self.dossier
+        if self.gen != S.generation or S.dossiers.get(d["domain"]) is not d:
+            return
+        d["in_flight"] += flight
+        d["spent_units"] += billed
+        if self.batch:
+            self.batch["in_flight"] += flight
+            self.batch["spent_units"] += billed
+        with DB.tx():
+            DB.put_dossier(d)
+            if self.batch:
+                DB.put_batch(self.batch)
+
+    def sent(self, cost):
+        self._add(cost, 0)
+
+    def answered(self, cost, billed):
+        self._add(-cost, billed)
+
+
+def start_build(dossier, batch=None, **limits):
     gen = S.generation
     build_time = S.now_iso()
     dossier["build_time"] = build_time
     dossier["building"] = True
     dossier["pre_spent"] = dossier["spent_units"]
     dossier["state"] = "building"
-    task = asyncio.get_running_loop().create_task(run_build(gen, dossier, build_time))
+    task = asyncio.get_running_loop().create_task(run_build(gen, dossier, build_time, batch, limits))
     S.tasks.add(task)
     task.add_done_callback(S.tasks.discard)
 
 
-async def run_build(gen, dossier, build_time):
+async def run_build(gen, dossier, build_time, batch, limits):
     result = None
-
-    def on_spend(units):
-        if gen == S.generation and S.dossiers.get(dossier["domain"]) is dossier:
-            dossier["spent_units"] += units
-            with DB.tx():
-                DB.put_dossier(dossier)
-
     try:
-        result = await research_mod.research(dossier["domain"], build_time, on_spend)
+        result = await research_mod.research(dossier["domain"], build_time,
+                                             meter=Meter(gen, dossier, batch), **limits)
     except asyncio.CancelledError:
         raise
     except Exception:
         result = None
     if gen != S.generation or S.dossiers.get(dossier["domain"]) is not dossier:
         return
-    finish_build(dossier, result, build_time)
+    finish_build(dossier, result, build_time, batch)
 
 
-def finish_build(dossier, result, build_time):
+def finish_build(dossier, result, build_time, batch=None):
     """Record a completed build. No await: the build, its history, its feed entries and
     their seq all appear together."""
     units = dossier["spent_units"] - dossier["pre_spent"]
     domain = dossier["domain"]
+    if batch and domain in batch["pending"]:
+        batch["pending"].remove(domain)
     if result is None or not result.get("any_call_succeeded"):
         build = {"time": build_time, "outcome": "failed", "units": units}
         dossier["builds"].append(build)
@@ -329,6 +368,8 @@ def finish_build(dossier, result, build_time):
         with DB.tx():
             DB.add_build(domain, build)
             DB.put_dossier(dossier)
+            if batch:
+                DB.put_batch(batch)
         return
     fields, changes = timeline.complete(dossier["builds"], dossier["fields"],
                                         result["fields"], build_time)
@@ -355,6 +396,8 @@ def finish_build(dossier, result, build_time):
         for entry in added:
             DB.add_feed(entry)
         DB.put_value("feed_seq", S.feed_seq)
+        if batch:
+            DB.put_batch(batch)
 
 
 # ---------------------------------------------------------------- auth
@@ -459,6 +502,17 @@ def dossier_summary(d):
 
 # ---------------------------------------------------------------- dossiers
 
+def new_dossier(domain):
+    S.dossier_seq += 1
+    d = {"dossier_id": f"d_{S.dossier_seq}", "domain": domain, "state": "building",
+         "last_state": None, "fields": blank_fields(), "researched_at": None,
+         "spent_units": 0, "pre_spent": 0, "building": False, "build_time": None,
+         "evidence": no_evidence(), "builds": [], "history": blank_history(),
+         "earlier_units": 0, "in_flight": 0}
+    S.dossiers[domain] = d
+    return d
+
+
 async def h_create_dossier(request, raw):
     uid = authenticate(request)
     key = idem_key(request)
@@ -477,13 +531,7 @@ async def h_create_dossier(request, raw):
     d = S.dossiers.get(domain)
     created = d is None
     if created:
-        S.dossier_seq += 1
-        d = {"dossier_id": f"d_{S.dossier_seq}", "domain": domain, "state": "building",
-             "last_state": None, "fields": blank_fields(), "researched_at": None,
-             "spent_units": 0, "pre_spent": 0, "building": False, "build_time": None,
-             "evidence": no_evidence(), "builds": [], "history": blank_history(),
-             "earlier_units": 0}
-        S.dossiers[domain] = d
+        d = new_dossier(domain)
         start_build(d)
         status = 202
     else:
@@ -521,6 +569,76 @@ async def h_refresh(request, domain_raw):
             DB.put_dossier(d)
         DB.put_idem(rk, S.idem[rk])
     return jresp(202, resp)
+
+
+# ---------------------------------------------------------------- batches
+
+MAX_BATCH_DOMAINS = 50
+MAX_BATCH_BUDGET = 100_000
+RESEARCH_FIRST_UNITS = 45    # per new company; below this research waits for the cheap calls
+
+
+def batch_view(batch):
+    return {"batch_id": batch["batch_id"], "state": "running" if batch["pending"] else "done",
+            "budget_units": batch["budget_units"], "spent_units": batch["spent_units"],
+            "dossiers": [{"domain": n, "state": S.dossiers[n]["state"]} for n in batch["domains"]]}
+
+
+async def h_create_batch(request, raw):
+    uid = authenticate(request)
+    key = idem_key(request)
+    body = parse_object(raw)
+    idem_check_len(key)
+    canon = json.dumps([body.get("domains", "\u0000missing"), body.get("budget_units", "\u0000missing")],
+                       sort_keys=True)
+    rk = (uid, "POST", request.rel_url.raw_path, key)
+    replay = idem_lookup(rk, canon)
+    if replay is not None:
+        return replay
+    given = body.get("domains")
+    if given is None:
+        raise ApiError(422, "validation_failed", "domains is required")
+    if not isinstance(given, list):
+        raise ApiError(400, "malformed_request", "domains must be a list")
+    if not 1 <= len(given) <= MAX_BATCH_DOMAINS:
+        raise ApiError(422, "validation_failed", "domains must name 1..50 companies")
+    if not all(isinstance(n, str) for n in given):
+        raise ApiError(400, "malformed_request", "a domain must be a string")
+    domains = [normalise_domain(n) for n in given]
+    if len(set(domains)) != len(domains):
+        raise ApiError(422, "validation_failed", "a domain is named twice")
+    budget = body.get("budget_units")
+    if not _is_int(budget) or not 1 <= budget <= MAX_BATCH_BUDGET:
+        raise ApiError(422, "validation_failed", "budget_units must be an integer 1..100000")
+    new = [n for n in domains if n not in S.dossiers]
+    S.batch_seq += 1
+    batch = {"batch_id": f"b_{S.batch_seq}", "user_id": uid, "budget_units": budget, "spent_units": 0,
+             "in_flight": 0, "domains": domains, "pending": list(new)}
+    S.batches[batch["batch_id"]] = batch
+    pool = research_mod.Pool(budget)
+    created = []
+    for domain in new:
+        d = new_dossier(domain)
+        start_build(d, batch, pool=pool, research_last=budget < RESEARCH_FIRST_UNITS * len(new))
+        created.append(d)
+    resp = batch_view(batch)
+    idem_store(rk, canon, 202, resp)
+    with DB.tx():
+        DB.put_batch(batch)
+        for d in created:
+            DB.put_dossier(d)
+        DB.put_value("dossier_seq", S.dossier_seq)
+        DB.put_value("batch_seq", S.batch_seq)
+        DB.put_idem(rk, S.idem[rk])
+    return jresp(202, resp)
+
+
+def h_get_batch(request, batch_id):
+    uid = authenticate(request)
+    batch = S.batches.get(batch_id)
+    if batch is None or batch["user_id"] != uid:
+        raise ApiError(404, "not_found", "no such batch")
+    return jresp(200, batch_view(batch))
 
 
 def raw_params(request):
@@ -987,7 +1105,7 @@ def parse_import(obj):
             "dossier_id": d["dossier_id"], "domain": d["domain"], "state": d["state"],
             "last_state": d["state"], "researched_at": d.get("researched_at"),
             "spent_units": d["spent_units"], "pre_spent": d["spent_units"],
-            "building": False, "build_time": None, "earlier_units": earlier,
+            "building": False, "build_time": None, "earlier_units": earlier, "in_flight": 0,
             "fields": fields, "evidence": evidence, "builds": builds, "history": history}
     idem = {}
     for r in st["idempotency"]:
@@ -1047,6 +1165,8 @@ async def dispatch(request):
             return await h_login(request, raw)
         if path == "/dossiers":
             return await h_create_dossier(request, raw)
+        if path == "/batches":
+            return await h_create_batch(request, raw)
         if path.startswith("/dossiers/") and path.endswith("/refresh") and len(path) > 18:
             return await h_refresh(request, path[len("/dossiers/"):-len("/refresh")])
     elif method == "GET":
@@ -1054,6 +1174,8 @@ async def dispatch(request):
             return h_list_dossiers(request)
         if path == "/changes":
             return h_changes(request)
+        if path.startswith("/batches/") and len(path) > 9:
+            return h_get_batch(request, path[len("/batches/"):])
         if path.startswith("/dossiers/") and len(path) > 10:
             rest = path[len("/dossiers/"):]
             domain, _, leaf = rest.partition("/")

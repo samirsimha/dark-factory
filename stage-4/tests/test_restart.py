@@ -22,7 +22,8 @@ pytestmark = pytest.mark.skipif(not (IMAGE and NETWORK and MOCK), reason="needs 
 
 
 def docker(*args):
-    subprocess.run(["docker", *args], check=True, capture_output=True)
+    r = subprocess.run(["docker", *args], capture_output=True, text=True)
+    assert r.returncode == 0, (args, r.stderr)
 
 
 def up():
@@ -38,7 +39,14 @@ def up():
 
 def restart():
     docker("kill", NAME)
-    docker("start", NAME)
+    for attempt in range(5):    # Docker Desktop can take a moment to free the published port
+        try:
+            docker("start", NAME)
+            break
+        except AssertionError:
+            if attempt == 4:
+                raise
+            time.sleep(1)
     up()
 
 
@@ -148,3 +156,36 @@ def test_kill_at_once_after_create_and_refresh():
     restart()
     assert sv.http(BASE, "POST", f"/dossiers/{DOMAINS[0]}/refresh", None, token, "r") == (200, answer[1])
     assert sv.ready(BASE, token, DOMAINS[0])["state"] == "failed"
+
+
+def billed():
+    return sum(c["cost"] for c in mock("GET", "/_mock/log")["calls"])
+
+
+@pytest.mark.parametrize("after", [0.0, 0.3, 0.8, 1.2, 2.2, 3.5])
+@pytest.mark.parametrize("batch", [False, True])
+def test_kill_during_a_build_or_batch_counts_every_unit(after, batch):
+    token = sv.reset(BASE)
+    mock("POST", "/_mock/reset", {"epoch": 0})
+    mock("POST", "/_mock/faults", {"provider": "nimble", "mode": "delay", "seconds": 0.5,
+                                   "methods": ["search", "extract", "research"]})
+    names = [*DOMAINS, "quillmate.test"] if batch else DOMAINS[:1]
+    if batch:
+        s, b = sv.http(BASE, "POST", "/batches", {"domains": names, "budget_units": 100}, token, "k")
+    else:
+        s, b = sv.http(BASE, "POST", "/dossiers", {"domain": names[0]}, token, "k")
+    assert s == 202, b
+    time.sleep(after)
+    restart()
+    time.sleep(1.0)                              # calls already out when it was killed are logged
+    each = [sv.http(BASE, "GET", "/dossiers/" + d, token=token)[1] for d in names]
+    assert all(d["state"] in ("ready", "failed") and d["spent_units"] <= 80 for d in each), each
+    spent = sum(d["spent_units"] for d in each)
+    assert billed() <= spent
+    if batch:
+        got = sv.http(BASE, "GET", "/batches/" + b["batch_id"], token=token)[1]
+        assert got["state"] == "done" and billed() <= got["spent_units"] == spent <= 100
+    restart()                                    # a second stop changes nothing
+    assert [sv.http(BASE, "GET", "/dossiers/" + d, token=token)[1] for d in names] == each
+    if batch:
+        assert sv.http(BASE, "GET", "/batches/" + b["batch_id"], token=token)[1] == got
