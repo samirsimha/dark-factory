@@ -43,8 +43,16 @@ def expected(corpus, domain, epoch):
     data = json.load(open(os.path.join(corpus, domain + ".json")))
     cited = {e["url"] for e in data["research"]["nimble"].get(str(epoch), [])}
     want = set()
-    for p in data["pages"]:
-        if epoch in p["epochs"] and (p.get("searchable", True) or p["url"] in cited):
+    by_url = {p["url"]: p for p in data["pages"] if epoch in p["epochs"]}
+    queue = [p for p in by_url.values() if p.get("searchable", True) or p["url"] in cited]
+    taken = {p["url"] for p in queue}
+    for p in queue:   # grows: a copy's original is fetched and read too
+        original = (p.get("lineage") or {}).get("canonical")
+        if original in by_url and original not in taken and not p["lineage"].get("first_published_by"):
+            taken.add(original)
+            queue.append(by_url[original])
+    for p in queue:
+        if p["url"] in by_url:
             text = "Kind: x\n\n" + p["text"]
             want |= {(f, v, p["url"]) for f, v, _ in support.page_evidence(text, domain)}
             want |= {("executives", n, p["url"]) for _, n, _ in support.title_evidence(text, domain)}
