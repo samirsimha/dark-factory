@@ -97,6 +97,24 @@ def parse_timestamp(v):
     return dt
 
 
+def check_text(value, what):
+    """Refuse text that cannot be written as UTF-8 (a lone surrogate from a `\\ud800`
+    escape or from header bytes) anywhere in `value`: once stored it could not be sent."""
+    todo = [value]
+    while todo:
+        v = todo.pop()
+        if isinstance(v, str):
+            try:
+                v.encode("utf-8")
+            except UnicodeEncodeError:
+                raise ApiError(422, "validation_failed", f"{what} is not valid Unicode text")
+        elif isinstance(v, dict):
+            todo.extend(v)
+            todo.extend(v.values())
+        elif isinstance(v, list):
+            todo.extend(v)
+
+
 def str_field(body, name, required=True):
     if name not in body or body[name] is None:
         if required:
@@ -366,6 +384,7 @@ async def h_signup(request, raw):
     email = str_field(body, "email")
     password = str_field(body, "password")
     name = str_field(body, "display_name")
+    check_text([email, password, name], "the account")
     if not _EMAIL.fullmatch(email):
         raise ApiError(422, "validation_failed", "invalid email")
     if len(password) < 8:
@@ -416,6 +435,7 @@ def idem_key(request):
 
 
 def idem_check_len(key):
+    check_text(key, "Idempotency-Key")
     if not (1 <= len(key) <= 255):
         raise ApiError(422, "validation_failed", "Idempotency-Key must be 1..255 characters")
 
@@ -639,6 +659,8 @@ async def h_reset(request, raw):
         users_in = []
     if not isinstance(users_in, list):
         raise ApiError(400, "malformed_request", "users must be a list")
+    check_text([[u.get(k) for k in ("id", "email", "password", "display_name")]
+                for u in users_in if isinstance(u, dict)], "a user")
     users, seen_e, seen_i = [], set(), set()
     for u in users_in:
         if not isinstance(u, dict):
@@ -937,8 +959,7 @@ def parse_import(obj):
         emails.add(u["email"].lower())
     tokens = {}
     for t in st["tokens"]:
-        _check(isinstance(t, dict) and isinstance(t.get("token"), str)
-               and t.get("user_id") in users)
+        _check(_strings(t, ("token", "user_id")) and t["user_id"] in users, "token")
         tokens[t["token"]] = t["user_id"]
     dossiers, ids = {}, set()
     for d in st["dossiers"]:
@@ -981,6 +1002,7 @@ def parse_import(obj):
 
 async def h_import(request, raw):
     obj = parse_object(raw)
+    check_text(obj.get("state"), "state")
     replace_state(*parse_import(obj), S.clock)   # the clock is this service's, not the export's
     return web.Response(status=204)
 

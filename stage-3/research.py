@@ -74,6 +74,11 @@ def classify(exc):
     return "lost"
 
 
+def text_of(value):
+    """Provider text as it can be stored and sent: a lone surrogate becomes `?`."""
+    return value.encode("utf-8", "replace").decode("utf-8")
+
+
 # ---------------------------------------------------------------- ledger
 
 class Ledger:
@@ -300,10 +305,10 @@ class Build:
         the new URLs that name it."""
         fresh = []
         for rank, r in enumerate(results):
-            u = r.url
+            u = text_of(r.url or "")
             if not u or not u.lower().startswith(("http://", "https://")) or u in self.results:
                 continue
-            self.results[u] = (r.title or "", 1, rank)
+            self.results[u] = (text_of(r.title or ""), 1, rank)
             hay = f"{u} {r.title} {r.description}".lower()
             if self.own(u) or self.domain in hay or self.name.lower() in hay:
                 fresh.append(u)
@@ -361,7 +366,7 @@ class Build:
             docs = [d for d in val.documents if d.content]
             if docs:
                 self.pages[url] = {"url": url, "provider": "nimble", "rendered": render,
-                                   "text": docs[0].content}
+                                   "text": text_of(docs[0].content)}
         elif out == "skipped":
             self.skipped.add(url)
 
@@ -394,8 +399,10 @@ class Build:
             value = structured.get(field) if field in FIELD_NAMES else None
             if not isinstance(value, (str, int, type(None))):
                 value = None
-            self.claims.append({"field": field, "value": value, "url": url,
-                                "excerpt": excerpts[0] if excerpts else ""})
+            self.claims.append({"field": text_of(field),
+                                "value": text_of(value) if isinstance(value, str) else value,
+                                "url": text_of(url),
+                                "excerpt": text_of(excerpts[0]) if excerpts else ""})
 
     async def read_cited(self):
         urls = list(dict.fromkeys(c["url"] for c in self.claims))

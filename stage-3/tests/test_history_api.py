@@ -100,3 +100,29 @@ def test_feed_paging_and_json_whatever_accept_says():
     req = urllib.request.Request(BASE + "/dossiers/acme.test", headers={"Accept": "text/html"})
     with urllib.request.urlopen(req, timeout=10) as r:
         assert r.headers["Content-Type"].startswith("text/html")
+
+
+def test_text_that_cannot_be_sent_is_refused_and_export_keeps_working():
+    t = imported()
+    before = call("GET", "/_test/export")
+    bad = "x\ud800"
+    account = {"email": "n@example.com", "password": "long enough", "display_name": "N"}
+    for field, value in (("email", "\udc00s@example.com"), ("display_name", bad), ("password", "correct horse\ud800")):
+        assert code(call("POST", "/auth/signup", dict(account, **{field: value}))) == "validation_failed", field
+    user = {"id": "u9", "email": "u9@example.com", "password": "correct horse", "display_name": bad}
+    assert code(call("POST", "/_test/reset", {"now": T, "users": [user]})) == "validation_failed"
+    key = {"Idempotency-Key": "k\u00ff\u00fe"}            # sent as two bytes that are not UTF-8
+    assert code(call("POST", "/dossiers", {"domain": "b.test"}, t, key)) == "validation_failed"
+    for breaker in (lambda s: s["users"][0].update(display_name=bad),
+                    lambda s: s["tokens"][0].update(user_id=[]),
+                    lambda s: s["tokens"][0].update(user_id={}),
+                    lambda s: s["dossiers"][0]["history"]["ceo"][0].update(value=bad),
+                    lambda s: s["dossiers"][0]["builds"][0].update(extra=bad)):
+        state = call("GET", "/_test/export")[1]
+        breaker(state["state"])
+        assert code(call("POST", "/_test/import", state)) == "validation_failed"
+    assert call("GET", "/_test/export") == before
+    # as before: text in a member the service does not read, and a key in valid UTF-8
+    assert call("POST", "/dossiers", {"domain": "b.test", "note": bad}, t, idem("n"))[0] == 202
+    assert call("POST", "/dossiers", {"domain": "c.test"}, t, {"Idempotency-Key": "\u00c3\u00a9"})[0] == 202
+    assert call("GET", "/_test/export")[0] == 200
