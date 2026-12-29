@@ -210,7 +210,7 @@ def stop_builds():
     S.generation += 1
 
 
-def replace_state(users, tokens, idem, dossiers, seq, feed, feed_seq, clock):
+def replace_state(users, tokens, idem, dossiers, seq, feed, feed_seq, clock, batches=None, batch_seq=0):
     """Reset and import: the whole state, stored in one transaction and only then
     swapped in, so that a failed write leaves both as they were."""
     with DB.tx():
@@ -218,7 +218,9 @@ def replace_state(users, tokens, idem, dossiers, seq, feed, feed_seq, clock):
         DB.put_value("clock", clock.isoformat() if clock else None)
         DB.put_value("dossier_seq", seq)
         DB.put_value("feed_seq", feed_seq)
-        DB.put_value("batch_seq", 0)
+        DB.put_value("batch_seq", batch_seq)
+        for batch in (batches or {}).values():
+            DB.put_batch(batch)
         for u in users.values():
             DB.put_user(u)
         for token, uid in tokens.items():
@@ -240,7 +242,7 @@ def replace_state(users, tokens, idem, dossiers, seq, feed, feed_seq, clock):
     S.emails = {u["email"].lower(): u["id"] for u in users.values()}
     S.tokens, S.idem, S.dossiers = tokens, idem, dossiers
     S.dossier_seq, S.feed, S.feed_seq = seq, feed, feed_seq
-    S.batches, S.batch_seq = {}, 0
+    S.batches, S.batch_seq = batches or {}, batch_seq
 
 
 def current_of(builds):
@@ -817,6 +819,15 @@ async def h_clock(request, raw):
     return web.Response(status=204)
 
 
+def exported_batch(batch):
+    """A batch as `done`: the dossiers its running builds work on are exported as they were
+    before those builds, so what they have spent is left out."""
+    running = [S.dossiers[n] for n in batch["pending"]]
+    return {"batch_id": batch["batch_id"], "user_id": batch["user_id"],
+            "budget_units": batch["budget_units"], "domains": batch["domains"],
+            "spent_units": batch["spent_units"] - sum(d["spent_units"] - d["pre_spent"] for d in running)}
+
+
 def h_export(request):
     dossiers = []
     for d in S.dossiers.values():
@@ -837,8 +848,9 @@ def h_export(request):
         "dossiers": dossiers,
         "idempotency": idem,
         "dossier_seq": S.dossier_seq,
-        # stage 1 requires format_version 1, so the stage 3 shape is marked here
-        "stage": 3, "feed": S.feed, "feed_seq": S.feed_seq,
+        "batches": [exported_batch(b) for b in S.batches.values()], "batch_seq": S.batch_seq,
+        # stage 1 requires format_version 1, so the stage 4 shape is marked here
+        "stage": 4, "feed": S.feed, "feed_seq": S.feed_seq,
     }
     return jresp(200, {"track": "dossier", "format_version": 1, "state": state})
 
@@ -857,6 +869,7 @@ def _is_int(v):
 
 
 _SEQ_ID = re.compile(r"d_([0-9]{1,18})")
+_BATCH_ID = re.compile(r"b_([0-9]{1,18})")
 
 
 def _value_ok(field, v):
@@ -987,7 +1000,20 @@ def _value_shape(name, v):
                     and m["title"] in rules.TITLES for m in v))
 
 
-def _check_field(name, fv):
+NEW_KEYS = ("origins", "corroborated", "corroborated_since")    # what stage 4 added to a field
+STAGE3_NAMES = tuple(n for n in rules.ALL_FIELDS if n != "investors")
+
+
+def _stage3_field(field):
+    return {k: v for k, v in field.items() if k not in NEW_KEYS}
+
+
+def _is_origin(c):
+    o = c.get("origin")     # a URL's host is one even where it is not a domain
+    return isinstance(o, str) and (o == rules.host_of(c["url"]) or rules.norm_domain(o) == o)
+
+
+def _check_field(name, fv, stage):
     """A stored field must be exactly what the selection rule makes of its candidates."""
     _check(isinstance(fv, dict) and isinstance(fv.get("candidates"), list), "build field")
     for c in fv["candidates"]:
@@ -995,25 +1021,29 @@ def _check_field(name, fv):
         _check("true_from" in c and _is_date(c["true_from"]), "candidate true_from")
         _check(_is_time(c.get("learned_at")), "candidate learned_at")
         _check(name != "executives" or c.get("title") in rules.TITLES, "candidate title")
+        _check(stage == 3 or _is_origin(c), "candidate origin")
     want = rules.result(name, fv["candidates"])
-    want["corroborated_since"] = fv.get("corroborated_since")
-    _check(want["corroborated_since"] is None or _is_time(want["corroborated_since"]), "corroborated_since")
+    if stage == 3:
+        want = _stage3_field(want)
+    else:   # the value of corroborated_since is checked against all the builds together
+        want["corroborated_since"] = fv.get("corroborated_since")
     if want["value"] is not None:
         _check(_is_time(fv.get("learned_at")), "field learned_at")
         want["learned_at"] = fv["learned_at"]
     _check(want == fv, "field does not follow from its candidates")
 
 
-def _check_build(b):
+def _check_build(b, stage):
     _check(isinstance(b, dict) and b.get("outcome") in ("ready", "failed"), "build")
     _check(_is_time(b.get("time")), "build time")
     _check(_is_int(b.get("units")) and b["units"] >= 0, "build units")
     if b["outcome"] == "failed":
         return
     fields = b.get("fields")
-    _check(isinstance(fields, dict) and set(fields) == set(rules.ALL_FIELDS), "build fields")
+    names = STAGE3_NAMES if stage == 3 else rules.ALL_FIELDS
+    _check(isinstance(fields, dict) and set(fields) == set(names), "build fields")
     for name, fv in fields.items():
-        _check_field(name, fv)
+        _check_field(name, fv, stage)
     _check("pages" in b and "claims" in b, "build evidence")
     _import_evidence(b)
     _check(isinstance(b.get("versions"), list), "versions")
@@ -1021,8 +1051,8 @@ def _check_build(b):
         _check(_strings(v, ("url",)) and "true_from" in v and _is_date(v["true_from"]), "version")
 
 
-def _check_history(history):
-    _check(isinstance(history, dict) and set(history) == set(rules.ALL_FIELDS), "history")
+def _check_history(history, names):
+    _check(isinstance(history, dict) and set(history) == set(names), "history")
     for name, entries in history.items():
         _check(isinstance(entries, list), "history")
         for e in entries:
@@ -1035,23 +1065,70 @@ def _check_history(history):
                    and all(_strings(c, ("url", "excerpt", "provider")) for c in e["citations"]), "history citations")
 
 
-def _stage3_dossier(d):
-    """A stage 3 dossier, taken as it is after checking every part."""
+def _from_stage3(build):
+    """A ready build of a stage 3 export with what stage 4 adds but corroborated_since.
+    Nothing is read again: kinds and values stay, and each candidate's origin is its URL's."""
+    fields = {}
+    for name, old in build["fields"].items():
+        field = rules.result(name, [dict(c, origin=rules.host_of(c["url"])) for c in old["candidates"]])
+        if "learned_at" in old:
+            field["learned_at"] = old["learned_at"]
+        fields[name] = field
+    fields["investors"] = rules.unknown_field()
+    return dict(build, fields=fields)
+
+
+def _kept_dossier(d, stage):
+    """A stage 3 or stage 4 dossier: every part checked, a stage 3 one then given the new keys."""
     builds, history, earlier = d.get("builds"), d.get("history"), d.get("earlier_units")
     _check(isinstance(builds, list), "builds")
     for b in builds:
-        _check_build(b)
-    _check_history(history)
+        _check_build(b, stage)
+    names = STAGE3_NAMES if stage == 3 else rules.ALL_FIELDS
+    _check_history(history, names)
     _check(_is_int(earlier) and earlier >= 0, "earlier_units")
     _check(earlier + sum(b["units"] for b in builds) == d["spent_units"], "units do not add up")
     fields, evidence, researched_at = current_of(builds)
+    if stage == 3 and researched_at is None:
+        fields = {n: _stage3_field(rules.unknown_field()) for n in names}
     _check(researched_at == d.get("researched_at"), "researched_at does not match the builds")
     _check(d.get("fields") == fields, "fields do not match the builds")
     _check(d.get("evidence") == evidence, "evidence does not match the builds")
+    if stage == 3:
+        builds = [_from_stage3(b) if b["outcome"] == "ready" else b for b in builds]
+        history = dict(history, investors=[])
+    ready = [b for b in builds if b["outcome"] == "ready"]
+    walk = timeline.corroborations([(b["fields"], b["time"]) for b in ready])
+    for b, since in zip(ready, walk):
+        for name, field in b["fields"].items():
+            if stage == 3:
+                field["corroborated_since"] = since[name]
+            _check(field["corroborated_since"] == since[name], "corroborated_since does not follow")
     return builds, history, earlier
 
 
-def _check_feed(feed, feed_seq, dossiers):
+def _import_batches(st, users, dossiers):
+    batches, seq = st.get("batches"), st.get("batch_seq")
+    _check(isinstance(batches, list) and _is_int(seq) and 0 <= seq <= 10 ** 18, "batches")
+    out = {}
+    for b in batches:
+        _check(_strings(b, ("batch_id", "user_id")) and b["batch_id"] not in out, "batch")
+        _check(b["user_id"] in users, "batch owner")
+        budget, spent, domains = b.get("budget_units"), b.get("spent_units"), b.get("domains")
+        _check(_is_int(budget) and 1 <= budget <= MAX_BATCH_BUDGET, "batch budget")
+        _check(_is_int(spent) and 0 <= spent <= budget, "batch spending")
+        _check(isinstance(domains, list) and 1 <= len(domains) <= MAX_BATCH_DOMAINS
+               and all(isinstance(n, str) and n in dossiers for n in domains)
+               and len(set(domains)) == len(domains), "batch dossiers")
+        out[b["batch_id"]] = {"batch_id": b["batch_id"], "user_id": b["user_id"], "budget_units": budget,
+                              "spent_units": spent, "in_flight": 0, "domains": domains, "pending": []}
+        m = _BATCH_ID.fullmatch(b["batch_id"])
+        if m:
+            seq = max(seq, int(m.group(1)))
+    return out, seq
+
+
+def _check_feed(feed, feed_seq, dossiers, names):
     _check(isinstance(feed, list) and _is_int(feed_seq) and feed_seq >= 0, "feed")
     last = 0
     for e in feed:
@@ -1060,7 +1137,7 @@ def _check_feed(feed, feed_seq, dossiers):
         _check(_is_int(e["seq"]) and e["seq"] > last, "feed seq")
         last = e["seq"]
         _check(isinstance(e["domain"], str) and e["domain"] in dossiers, "feed domain")
-        _check(e["field"] in rules.ALL_FIELDS and e["type"] in ("change", "correction"), "feed kind")
+        _check(e["field"] in names and e["type"] in ("change", "correction"), "feed kind")
         _check(_value_shape(e["field"], e["from"]) and _value_shape(e["field"], e["to"]), "feed values")
         _check(_is_date(e["true_from"]) and _is_time(e["learned_at"]), "feed times")
     _check(last <= feed_seq <= 10 ** 18, "feed_seq")
@@ -1075,8 +1152,8 @@ def parse_import(obj):
     for k in ("users", "tokens", "dossiers", "idempotency"):
         _check(isinstance(st.get(k), list), f"state.{k} missing")
     _check(_is_int(st.get("dossier_seq")) and st["dossier_seq"] >= 0, "dossier_seq")
-    stage3 = "stage" in st
-    _check(not stage3 or (_is_int(st["stage"]) and st["stage"] == 3), "stage")
+    stage = st.get("stage")     # stages 1 and 2 wrote none
+    _check("stage" not in st or (_is_int(stage) and stage in (3, 4)), "stage")
     users, emails = {}, set()
     for u in st["users"]:
         _check(isinstance(u, dict))
@@ -1099,7 +1176,7 @@ def parse_import(obj):
         _check(_is_int(d.get("spent_units")) and d["spent_units"] >= 0)
         _check(d["domain"] not in dossiers and d["dossier_id"] not in ids, "duplicate dossier")
         ids.add(d["dossier_id"])
-        builds, history, earlier = _stage3_dossier(d) if stage3 else _upgrade_dossier(d, d["domain"])
+        builds, history, earlier = _kept_dossier(d, stage) if stage else _upgrade_dossier(d, d["domain"])
         fields, evidence, _ = current_of(builds)
         dossiers[d["domain"]] = {
             "dossier_id": d["dossier_id"], "domain": d["domain"], "state": d["state"],
@@ -1122,16 +1199,19 @@ def parse_import(obj):
         if m:
             seq = max(seq, int(m.group(1)))
     feed, feed_seq = [], 0
-    if stage3:
+    if stage:
         feed, feed_seq = st.get("feed"), st.get("feed_seq")
-        _check_feed(feed, feed_seq, dossiers)
-    return users, tokens, idem, dossiers, seq, feed, feed_seq
+        _check_feed(feed, feed_seq, dossiers, STAGE3_NAMES if stage == 3 else rules.ALL_FIELDS)
+    batches, batch_seq = _import_batches(st, users, dossiers) if stage == 4 else ({}, 0)
+    return users, tokens, idem, dossiers, seq, feed, feed_seq, batches, batch_seq
 
 
 async def h_import(request, raw):
     obj = parse_object(raw)
     check_text(obj.get("state"), "state")
-    replace_state(*parse_import(obj), S.clock)   # the clock is this service's, not the export's
+    *state, batches, batch_seq = parse_import(obj)
+    # the clock is this service's, not the export's
+    replace_state(*state, S.clock, batches, batch_seq)
     return web.Response(status=204)
 
 

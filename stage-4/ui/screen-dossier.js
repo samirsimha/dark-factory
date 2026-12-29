@@ -43,6 +43,26 @@ function executives(field, building) {
       : el("p", { class: "muted" }, building ? "Researching…" : "No chief financial, operating or technology officer was found."));
 }
 
+// One card per confirmed investor, with no test id, as for executives.
+function investorCard(name, candidates) {
+  return el("article", { class: "panel field field-known" },
+    el("div", { class: "field-head" },
+      el("h3", {}, "Investor"),
+      el("p", { class: "value" }, name),
+      statusBadge("known")),
+    el("div", { class: "citations" },
+      candidates.filter((c) => c.value === name).map((c) => sourced({}, c, c))));
+}
+
+function investors(field, building) {
+  const members = field?.value || [];
+  return el("section", { class: "investors", "aria-labelledby": "investors-heading" },
+    el("h2", { id: "investors-heading" }, "Investors"),
+    members.length
+      ? members.map((name) => investorCard(name, field.candidates || []))
+      : el("p", { class: "muted" }, building ? "Researching…" : "No investor is confirmed by the company, a filing or two independent sources."));
+}
+
 function fieldCard(domain, name, field, building) {
   const candidates = field.candidates || [];
   const others = [...new Set(candidates.filter((c) => c.value !== field.value).map((c) => c.value))];
@@ -130,7 +150,8 @@ export function dossierScreen(main, ctx, domain) {
           : "The last run could not reach any source. Refresh to try again.") : null,
       el("p", { class: "summary" }, `${count("known")} known · ${count("contested")} contested · ${count("unknown")} unknown`),
       format.FIELDS.map((name) => fieldCard(domain, name, doc.fields[name], building)),
-      executives(doc.fields.executives, building));
+      executives(doc.fields.executives, building),
+      investors(doc.fields.investors, building));
   }
 
   function showWrite() {

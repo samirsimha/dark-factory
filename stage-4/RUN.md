@@ -28,11 +28,21 @@ README starts both on one network, admin token `local-admin`). Builds cannot fin
 The two-epoch comparison of stage 3 (`tests/test_history_mock.py`) also needs
 `CORPUS_DIR=<kit>/challenges/dossier/web/corpus/sample`.
 
-Upgrades and restarts have their own tests. `tests/test_upgrade.py` also needs `S1_URL` and
-`S2_URL` (containers built from `stage-1/` and `stage-2/`), `BASE2_URL` optionally (a second
-stage 3 container), and all services using the one mock web. `tests/test_restart.py` needs
-`RESTART_IMAGE` (the stage 3 image) and `RESTART_NETWORK` (the Docker network on which the mock
-web is named `web`); it runs and removes its own container.
+Upgrades and restarts have their own tests. `tests/test_upgrade.py` also needs `S1_URL`, `S2_URL`
+and `S3_URL` (containers built from `stage-1/`, `stage-2/` and `stage-3/`), `BASE2_URL` optionally
+(a second stage 4 container), and all services using the one mock web. `tests/test_restart.py`
+needs `RESTART_IMAGE` (the stage 4 image) and `RESTART_NETWORK` (the Docker network on which the
+mock web is named `web`); it runs and removes its own container.
+
+## What stage 4 adds
+
+- Every candidate names its `origin`; every field has `origins`, `corroborated` and
+  `corroborated_since`. A page is kind `own` only when its registrant is the company.
+- An eighth field, `investors`, also shown on the dossier screen.
+- Batches under a shared budget, and spending that survives a stop (below).
+- `/_test/import` takes exports of stages 1 to 4. A stage 3 export keeps its builds; no earlier
+  export has `investors`, which stays `unknown` until a later build finds some. An export made
+  during a batch holds that batch as `done`, without what its running builds had spent.
 
 ## Batches
 

@@ -418,15 +418,21 @@ def test_shared_route_is_json_without_html_accept(token):
 
 # ---------------------------------------------------------------- executives (stage 3)
 
-def import_executives(domain, people):
-    """A stage 3 dossier whose one build found `people`: (title, name, url)."""
+def import_executives(domain, people, investors=()):
+    """A dossier whose one build found `people`: (title, name, url), and `investors`: (name, url)."""
     cands = [{"title": t, "value": n, "url": u, "excerpt": f"{n} is the {t.upper()}.", "provider": "nimble",
               "kind": None, "published_at": None, "retrieved_at": m.FIX["now"], "true_from": None,
-              "learned_at": m.FIX["now"]} for t, n, u in people]
+              "learned_at": m.FIX["now"], "origin": rules.host_of(u)} for t, n, u in people]
     fields = {name: rules.unknown_field() for name in rules.ALL_FIELDS}
     fields["executives"] = rules.executives_result(cands)
     if cands:
         fields["executives"]["learned_at"] = m.FIX["now"]
+    money = [{"value": n, "url": u, "excerpt": f"{n} invested.", "provider": "nimble", "kind": "filing",
+              "published_at": None, "retrieved_at": m.FIX["now"], "true_from": None,
+              "learned_at": m.FIX["now"], "origin": rules.host_of(u)} for n, u in investors]
+    fields["investors"] = rules.investors_result(money)
+    if money:
+        fields["investors"]["learned_at"] = m.FIX["now"]
     build = {"time": m.FIX["now"], "outcome": "ready", "units": 7, "fields": fields, "versions": [],
              "pages": [], "claims": []}
     state = m.http(BASE, "GET", "/_test/export")[1]
@@ -488,4 +494,38 @@ def test_executives_long_names_do_not_scroll_sideways(page, token):
                             ("cfo", long + "son", "https://a.test/y")])
     page.goto(f"{BASE}/dossiers/{DOM}")
     expect(executives_section(page)).to_contain_text(long)
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def investors_section(page):
+    section = page.get_by_role("region", name="Investors")
+    expect(section).to_be_visible()
+    expect(section.locator("[data-testid]")).to_have_count(0)
+    assert section.get_attribute("data-testid") is None
+    return section
+
+
+def test_investors_known_and_unknown(page, token):
+    login(page)
+    import_executives(DOM, [], [("Northwind Ventures", "https://a.test/x"), ("Bluebird Capital", "https://b.test/y")])
+    page.goto(f"{BASE}/dossiers/{DOM}")
+    cards = investors_section(page).get_by_role("article")
+    expect(cards).to_have_count(2)
+    expect(cards.nth(0)).to_contain_text("Bluebird Capital")
+    expect(cards.nth(0).locator("a")).to_have_attribute("href", "https://b.test/y")
+    expect(page.get_by_text("0 known · 0 contested · 6 unknown")).to_be_visible()
+    page.goto(BASE + "/contested")
+    expect(page.get_by_test_id("empty-contested")).to_be_visible()
+    import_executives(DOM, [])
+    page.goto(f"{BASE}/dossiers/{DOM}")
+    expect(investors_section(page)).to_contain_text("No investor is confirmed")
+
+
+def test_investors_long_names_do_not_scroll_sideways(page, token):
+    page.set_viewport_size({"width": 375, "height": 800})
+    login(page)
+    long = "Maximiliana" + "bartholomew" * 8 + " Featherstonehaugh" + "worthington" * 6 + " Capital"
+    import_executives(DOM, [], [(long, "https://" + "very-long-host-name-" * 3 + ".test/x")])
+    page.goto(f"{BASE}/dossiers/{DOM}")
+    expect(investors_section(page)).to_contain_text(long)
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
